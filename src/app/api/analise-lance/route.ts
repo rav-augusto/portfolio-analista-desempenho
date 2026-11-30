@@ -94,8 +94,11 @@ export async function POST(req: NextRequest) {
     })
   }
 
-  // So' manda a regua das dimensoes que importam pra posicao, em vez das
-  // 20. Encolhe o prompt sem tirar nada que a IA va' usar.
+  // Hoje isso sempre resolve pras 20 chaves, porque obterBenchmark()
+  // devolve todas — ou seja, nao encolhe nada. Fica como gancho: quando
+  // houver recorte de dimensoes por posicao, passa a valer. Nao vale
+  // "otimizar" aqui mandando menos: a regua inteira e' o que mantem o
+  // prefixo do prompt identico entre lances e, portanto, em cache.
   const dimsDoContexto = contexto.benchmark ? Object.keys(contexto.benchmark) : undefined
 
   const client = new Anthropic({ apiKey })

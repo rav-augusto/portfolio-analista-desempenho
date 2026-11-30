@@ -641,7 +641,13 @@ function LanceEditor({
         ) : (
           <div className="flex flex-wrap gap-1.5">
             {lance.marcacoes.map((m, i) => (
-              <span key={i} className="inline-flex items-center gap-1.5 text-xs px-2 py-1 rounded-md bg-surface-2">
+              <span
+                key={i}
+                className={`inline-flex items-center gap-1.5 text-xs px-2 py-1 rounded-md ${
+                  i < 4 ? 'bg-surface-2' : 'bg-surface-2 opacity-50 line-through'
+                }`}
+                title={i < 4 ? undefined : 'Não vai para a leitura: só as 4 primeiras são enviadas'}
+              >
                 {mmss(m.t)}
                 {canEdit && (
                   <button onClick={() => onRemoverMarcacao(i)} aria-label={`Remover marca em ${mmss(m.t)}`}>
@@ -651,6 +657,11 @@ function LanceEditor({
               </span>
             ))}
           </div>
+        )}
+        {lance.marcacoes.length > 4 && (
+          <p className="text-xs text-caution mt-1.5">
+            Só as 4 primeiras marcas vão para a leitura — cada uma vira dois quadros, e oito é o teto por lance.
+          </p>
         )}
       </div>
 
