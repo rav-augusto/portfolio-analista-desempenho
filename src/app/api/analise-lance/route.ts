@@ -5,6 +5,8 @@ import {
   montarPromptLance,
   sistemaLeituraLance,
   parseLeitura,
+  MODELOS,
+  type ChaveModelo,
   type ContextoLance,
 } from '@/lib/stats/ia-video'
 
@@ -26,6 +28,7 @@ type Corpo = {
   contexto: ContextoLance
   /** data URLs JPEG, em ordem cronologica. */
   quadros: string[]
+  modelo?: ChaveModelo
 }
 
 const DATA_URL = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/
@@ -69,6 +72,7 @@ export async function POST(req: NextRequest) {
   }
 
   const { contexto, quadros } = corpo
+  const modelo: ChaveModelo = corpo.modelo === 'sonnet' ? 'sonnet' : 'opus'
   if (!contexto?.atleta || !Array.isArray(quadros) || quadros.length === 0) {
     return NextResponse.json({ error: 'Envie ao menos um quadro e o contexto do lance.' }, { status: 400 })
   }
@@ -105,7 +109,7 @@ export async function POST(req: NextRequest) {
 
   try {
     const resposta = await client.messages.create({
-      model: 'claude-opus-5-5',
+      model: MODELOS[modelo].id,
       max_tokens: 4000,
       output_config: { effort: 'medium' },
       // A regua e' byte-a-byte igual entre lances do mesmo jogo, entao do
@@ -147,9 +151,11 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({
       leitura,
+      modelo,
       uso: {
         entrada: resposta.usage.input_tokens,
         entrada_cache: resposta.usage.cache_read_input_tokens ?? 0,
+        cache_escrito: resposta.usage.cache_creation_input_tokens ?? 0,
         saida: resposta.usage.output_tokens,
       },
     })

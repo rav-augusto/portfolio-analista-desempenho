@@ -41,7 +41,7 @@ export default function AnaliseVideoPage() {
   const [aExcluir, setAExcluir] = useState<Analise | null>(null)
 
   const [form, setForm] = useState({
-    atleta_id: '', titulo: '', adversario: '', data_jogo: '',
+    atleta_id: '', titulo: '', adversario: '', data_jogo: '', categoria: '',
   })
 
   const supabase = createClient()
@@ -75,15 +75,21 @@ export default function AnaliseVideoPage() {
       setErro('Escolha o atleta e dê um título à análise.')
       return
     }
+    // Data obrigatoria: e' ela que define a categoria. Sem ela eu caia na
+    // data de hoje e gravava a categoria errada em silencio — foi assim
+    // que uma analise de agosto nasceu como U15 em vez de U14.
+    if (!form.data_jogo) {
+      setErro('Informe a data do jogo — é ela que define a categoria do atleta na época.')
+      return
+    }
     setSalvando(true)
     const atleta = atletas.find(a => a.id === form.atleta_id)
 
-    // Categoria congelada aqui, na data do jogo — nao recalculada na
-    // leitura. Sem isso o benchmark de uma analise antiga sobe sozinho
-    // quando o atleta faz aniversario, e o historico passa a mostrar
-    // regressao sem nenhum numero ter mudado.
-    const refer = form.data_jogo || new Date().toISOString().slice(0, 10)
-    const categoria = categoriaNaData(atleta?.data_nascimento ?? null, atleta?.categoria ?? null, refer)
+    // Congelada na criacao e nunca recalculada: senao o benchmark de uma
+    // analise antiga sobe sozinho quando o atleta faz aniversario, e o
+    // historico passa a mostrar regressao sem nenhum numero ter mudado.
+    // Vem do campo da tela, que o analista ve' e pode corrigir.
+    const categoria = form.categoria
 
     const { data, error } = await supabase
       .from('analises_video')
@@ -116,6 +122,13 @@ export default function AnaliseVideoPage() {
     const { error } = await supabase.from('analises_video').delete().eq('id', aExcluir.id)
     if (!error) setAnalises(prev => prev.filter(a => a.id !== aExcluir.id))
     setAExcluir(null)
+  }
+
+  /** Sugestao para o campo da tela. O analista confere e pode trocar. */
+  const sugerirCategoria = (atletaId: string, dataJogo: string): string => {
+    if (!atletaId || !dataJogo) return ''
+    const a = atletas.find(x => x.id === atletaId)
+    return categoriaNaData(a?.data_nascimento ?? null, a?.categoria ?? null, dataJogo)
   }
 
   const nomeAtleta = (a: Analise['atletas']) => (Array.isArray(a) ? a[0]?.nome : a?.nome) ?? '—'
@@ -179,7 +192,11 @@ export default function AnaliseVideoPage() {
           <Select
             label="Atleta"
             value={form.atleta_id}
-            onChange={e => setForm(f => ({ ...f, atleta_id: e.target.value }))}
+            onChange={e => setForm(f => ({
+              ...f,
+              atleta_id: e.target.value,
+              categoria: sugerirCategoria(e.target.value, f.data_jogo),
+            }))}
           >
             <option value="">Selecione…</option>
             {atletas.map(a => <option key={a.id} value={a.id}>{a.nome}</option>)}
@@ -200,12 +217,27 @@ export default function AnaliseVideoPage() {
               label="Data do jogo"
               type="date"
               value={form.data_jogo}
-              onChange={e => setForm(f => ({ ...f, data_jogo: e.target.value }))}
+              onChange={e => setForm(f => ({
+                ...f,
+                data_jogo: e.target.value,
+                categoria: sugerirCategoria(f.atleta_id, e.target.value),
+              }))}
             />
           </div>
+          <Select
+            label="Categoria na época do jogo"
+            value={form.categoria}
+            onChange={e => setForm(f => ({ ...f, categoria: e.target.value }))}
+          >
+            <option value="">Informe a data do jogo…</option>
+            {['U11', 'U12', 'U13', 'U14', 'U15', 'U16', 'U17'].map(c => (
+              <option key={c} value={c}>{c}</option>
+            ))}
+          </Select>
           <p className="text-xs text-faint">
-            A categoria é gravada conforme a idade do atleta <strong>na data do jogo</strong>, não na de hoje —
-            assim a comparação com o nível esperado não muda sozinha quando ele fizer aniversário.
+            Calculada pela idade do atleta <strong>na data do jogo</strong>, não na de hoje — assim a comparação
+            com o nível esperado não muda sozinha quando ele fizer aniversário. <strong>Confira antes de criar:</strong> se
+            ele jogou numa categoria diferente da idade, corrija aqui.
           </p>
           {erro && <p className="text-sm text-red-500">{erro}</p>}
           <div className="flex justify-end gap-2 pt-1">
@@ -242,8 +274,15 @@ function categoriaNaData(
   categoriaCadastro: string | null,
   referencia: string
 ): string {
-  if (categoriaCadastro && /^U\d{2}$/.test(categoriaCadastro)) return categoriaCadastro
-  if (!nascimento) return calcularCategoria(null, null)
+  // A data de nascimento manda. O campo `categoria` do cadastro reflete a
+  // temporada corrente, entao usar ele para um jogo passado devolve a
+  // categoria de hoje — foi o que fez um jogo de agosto sair como U15.
+  // Ele so' entra como ultimo recurso, quando nao ha' data de nascimento.
+  if (!nascimento) {
+    return categoriaCadastro && /^U\d{2}$/.test(categoriaCadastro)
+      ? categoriaCadastro
+      : calcularCategoria(null, null)
+  }
   const ref = new Date(referencia + 'T12:00:00')
   const nasc = new Date(nascimento + 'T12:00:00')
   let idade = ref.getFullYear() - nasc.getFullYear()

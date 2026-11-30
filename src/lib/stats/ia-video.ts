@@ -18,6 +18,47 @@
 
 import { reguaParaPrompt } from './descritores'
 
+/**
+ * Modelos oferecidos para a leitura de lance.
+ *
+ * Com 28 jogos no ano e ~16 lances por jogo sao ~450 leituras, entao a
+ * escolha de modelo deixa de ser detalhe. Opus le' melhor; Sonnet custa
+ * metade. Qual basta e' coisa de medir num lance, nao de opinar — por
+ * isso a escolha fica na tela e o custo real volta em cada chamada.
+ */
+export const MODELOS = {
+  opus: {
+    id: 'claude-opus-5-5',
+    label: 'Opus 5.5 — leitura melhor',
+    entrada: 4, saida: 20, cacheLeitura: 0.2, cacheEscrita: 5,
+  },
+  sonnet: {
+    id: 'claude-sonnet-5-5',
+    label: 'Sonnet 5.5 — metade do preço',
+    entrada: 2, saida: 10, cacheLeitura: 0.1, cacheEscrita: 2.5,
+  },
+} as const
+
+export type ChaveModelo = keyof typeof MODELOS
+
+export type UsoLeitura = {
+  entrada: number
+  entrada_cache: number
+  cache_escrito: number
+  saida: number
+}
+
+/** Custo em dolares de uma leitura, a partir do uso que a API reportou. */
+export function calcularCusto(uso: UsoLeitura, modelo: ChaveModelo): number {
+  const p = MODELOS[modelo]
+  return (
+    (uso.entrada * p.entrada +
+      uso.entrada_cache * p.cacheLeitura +
+      uso.cache_escrito * p.cacheEscrita +
+      uso.saida * p.saida) / 1_000_000
+  )
+}
+
 export type Confianca = 'alta' | 'media' | 'baixa'
 export type TipoLance = 'bola_rolando' | 'bola_parada' | 'penalti' | 'sem_bola'
 export type ResultadoLance = 'positivo' | 'neutro' | 'negativo'

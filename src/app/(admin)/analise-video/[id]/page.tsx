@@ -10,7 +10,10 @@ import {
   detectarCortes, segmentar, extrairQuadroComMarca, extrairRecorte, montarFolhaDoLance,
   type ProgressoCortes,
 } from '@/lib/video/cortes'
-import type { LeituraLance, TipoLance } from '@/lib/stats/ia-video'
+import {
+  MODELOS, calcularCusto,
+  type LeituraLance, type TipoLance, type ChaveModelo, type UsoLeitura,
+} from '@/lib/stats/ia-video'
 import { Fechamento } from '@/components/analise-video/Fechamento'
 import {
   PageHeader, Card, Button, Select, Textarea, Spinner, Badge, Modal,
@@ -85,6 +88,10 @@ export default function EditorAnaliseVideo() {
   const [confirmarRedeteccao, setConfirmarRedeteccao] = useState(false)
   const [analisando, setAnalisando] = useState(false)
   const [baixando, setBaixando] = useState(false)
+  const [modelo, setModelo] = useState<ChaveModelo>("opus")
+  // Custo real reportado pela API, nao estimativa: com ~450 leituras no
+  // ano o analista precisa ver o numero antes de decidir a escala.
+  const [ultimoCusto, setUltimoCusto] = useState<string | null>(null)
   const [erro, setErro] = useState<string | null>(null)
   const [salvo, setSalvo] = useState<string | null>(null)
 
@@ -205,6 +212,16 @@ export default function EditorAnaliseVideo() {
       abortRef.current = null
       if (!eraPausado) void v.play()
     }
+  }
+
+  const trocarCategoria = async (nova: string) => {
+    setErro(null)
+    const { error } = await supabase
+      .from('analises_video')
+      .update({ categoria: nova || null })
+      .eq('id', id)
+    if (error) setErro(error.message)
+    else setAnalise(a => (a ? { ...a, categoria: nova || null } : a))
   }
 
   const irParaLance = (l: Lance) => {
@@ -345,6 +362,7 @@ export default function EditorAnaliseVideo() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           quadros,
+          modelo,
           contexto: {
             atleta: atleta?.nome ?? 'Atleta',
             posicao: analise.posicao,
@@ -366,7 +384,7 @@ export default function EditorAnaliseVideo() {
       // o corpo e' HTML. res.json() direto estouraria com "Unexpected token",
       // que nao diz nada pra quem esta' usando.
       const bruto = await res.text()
-      let json: { leitura?: LeituraLance; error?: string } = {}
+      let json: { leitura?: LeituraLance; error?: string; uso?: UsoLeitura; modelo?: ChaveModelo } = {}
       try { json = JSON.parse(bruto) } catch {
         throw new Error(
           res.ok
@@ -375,6 +393,15 @@ export default function EditorAnaliseVideo() {
         )
       }
       if (!res.ok || !json.leitura) throw new Error(json?.error ?? 'Falha na leitura.')
+
+      if (json.uso) {
+        const usd = calcularCusto(json.uso, json.modelo ?? modelo)
+        setUltimoCusto(
+          `US$ ${usd.toFixed(4)} neste lance · ${json.uso.entrada.toLocaleString('pt-BR')} de entrada, ` +
+          `${json.uso.entrada_cache.toLocaleString('pt-BR')} de cache, ${json.uso.saida.toLocaleString('pt-BR')} de saída` +
+          ` · 16 lances ≈ US$ ${(usd * 16).toFixed(2)} por jogo`
+        )
+      }
 
       const leitura = json.leitura
       const texto = montarTextoLeitura(leitura)
@@ -431,6 +458,27 @@ export default function EditorAnaliseVideo() {
           <p className="text-sm text-red-500 flex items-start gap-2">
             <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" /> {erro}
           </p>
+        </Card>
+      )}
+
+      {podeEditar && (
+        <Card className="p-3 sm:p-4 mb-4">
+          <div className="flex flex-wrap items-end gap-3">
+            <Select
+              label="Categoria na época do jogo"
+              value={analise.categoria ?? ''}
+              onChange={e => void trocarCategoria(e.target.value)}
+            >
+              <option value="">—</option>
+              {['U11', 'U12', 'U13', 'U14', 'U15', 'U16', 'U17'].map(c => (
+                <option key={c} value={c}>{c}</option>
+              ))}
+            </Select>
+            <p className="text-xs text-faint flex-1 min-w-[16rem]">
+              É contra o nível esperado desta categoria que as notas são comparadas. Se estiver errada, a
+              comparação inteira sai torta — e nada avisa.
+            </p>
+          </div>
         </Card>
       )}
 
@@ -541,6 +589,9 @@ export default function EditorAnaliseVideo() {
                 canEdit={podeEditar}
                 analisando={analisando}
                 baixando={baixando}
+                modelo={modelo}
+                onModelo={setModelo}
+                ultimoCusto={ultimoCusto}
                 onBaixar={baixarQuadros}
                 salvo={salvo}
                 onCampo={atualizarLance}
@@ -631,13 +682,17 @@ export default function EditorAnaliseVideo() {
 }
 
 function LanceEditor({
-  lance, canEdit, analisando, baixando, salvo, onCampo, onRemoverMarcacao, onAnalisar, onSalvar, onBaixar,
+  lance, canEdit, analisando, baixando, salvo, modelo, onModelo, ultimoCusto,
+  onCampo, onRemoverMarcacao, onAnalisar, onSalvar, onBaixar,
 }: {
   lance: Lance
   canEdit: boolean
   analisando: boolean
   baixando: boolean
   onBaixar: () => void
+  modelo: ChaveModelo
+  onModelo: (m: ChaveModelo) => void
+  ultimoCusto: string | null
   salvo: string | null
   onCampo: (c: Partial<Lance>) => void
   onRemoverMarcacao: (i: number) => void
@@ -705,6 +760,23 @@ function LanceEditor({
           </p>
         )}
       </div>
+
+      <div className="flex flex-wrap items-end gap-3">
+        <Select
+          label="Modelo da leitura"
+          value={modelo}
+          onChange={e => onModelo(e.target.value as ChaveModelo)}
+          disabled={!canEdit}
+        >
+          {(Object.keys(MODELOS) as ChaveModelo[]).map(k => (
+            <option key={k} value={k}>{MODELOS[k].label}</option>
+          ))}
+        </Select>
+      </div>
+      <p className="text-xs text-faint -mt-2">
+        Qual deles basta é coisa de medir, não de opinar: leia o mesmo lance nos dois e compare as leituras.
+        A diferença de preço é de metade.
+      </p>
 
       <div className="flex flex-wrap items-center gap-2">
         <Button onClick={onAnalisar} disabled={analisando || !canEdit}>
