@@ -6,6 +6,7 @@ import { createClient } from '@/lib/supabase/client'
 import { useUser } from '@/hooks/useUser'
 import { ArrowLeft, Save, Loader2, HelpCircle, X, TrendingUp, MessageSquare } from 'lucide-react'
 import { EscalaDescritor } from '@/components/avaliacao/EscalaDescritor'
+import { buscarEvidenciaVideo, type EvidenciaVideo } from '@/lib/stats/evidencia-video'
 import Link from 'next/link'
 import {
   Chart as ChartJS,
@@ -122,6 +123,9 @@ export default function NovaAvaliacaoPage() {
   const [dataAvaliacao, setDataAvaliacao] = useState(new Date().toISOString().split('T')[0])
   const [tipo, setTipo] = useState('jogo')
   const [activeTab, setActiveTab] = useState('cbf')
+  // Contagem da analise de video do mesmo atleta na mesma data, exibida
+  // dentro da regua de notas. null = nao ha' analise daquele jogo.
+  const [evidencia, setEvidencia] = useState<EvidenciaVideo | null>(null)
   const [helpModal, setHelpModal] = useState<{ open: boolean; title: string; desc: string; diagram?: React.ComponentType; dimKey: string; setValue: (key: string, val: string) => void; valor: string } | null>(null)
   const [obsModal, setObsModal] = useState<{ open: boolean; key: string; label: string; type: 'cbf' | 'ofensivo' | 'defensivo'; value: string } | null>(null)
 
@@ -478,6 +482,18 @@ export default function NovaAvaliacaoPage() {
 
   // URL de volta baseada no parâmetro de atleta
   const backUrl = searchParams.get('atleta') ? `/avaliacoes/atleta/${searchParams.get('atleta')}` : '/avaliacoes'
+
+  // Busca sozinha quando o atleta ou a data mudam: o analista nao deveria
+  // precisar lembrar de carregar a contagem antes de dar a nota.
+  useEffect(() => {
+    let vivo = true
+    if (!atletaId || !dataAvaliacao) { setEvidencia(null); return }
+    void buscarEvidenciaVideo(supabase, atletaId, dataAvaliacao)
+      .then(e => { if (vivo) setEvidencia(e) })
+      .catch(() => { if (vivo) setEvidencia(null) })
+    return () => { vivo = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [atletaId, dataAvaliacao])
 
   const openHelp = (
     title: string,
@@ -938,6 +954,27 @@ export default function NovaAvaliacaoPage() {
           {/* Tabs */}
           <div className="rounded-2xl mb-4" style={{ backgroundColor: '#1e293b', border: '1px solid #475569' }}>
             <div className="p-3 sm:p-4">
+              {/* Avisa se ha' contagem de video para este jogo. O silencio
+                  seria ambiguo: o analista nao saberia se nao existe analise
+                  ou se a ficha simplesmente nao foi buscar. */}
+              {atletaId && dataAvaliacao && (
+                <div
+                  style={{
+                    marginBottom: 12, padding: '8px 10px', borderRadius: 8,
+                    backgroundColor: '#0f172a',
+                    border: '1px solid ' + (evidencia ? '#f59e0b55' : '#334155'),
+                  }}
+                >
+                  <span style={{ fontSize: 11, fontWeight: 700, color: evidencia ? '#f59e0b' : '#64748b' }}>
+                    {evidencia ? 'ANÁLISE DE VÍDEO ENCONTRADA' : 'SEM ANÁLISE DE VÍDEO NESTA DATA'}
+                  </span>
+                  <span style={{ fontSize: 11.5, color: '#94a3b8', marginLeft: 8 }}>
+                    {evidencia
+                      ? evidencia.titulo + ' · ' + evidencia.totalLances + ' lances · a contagem aparece dentro da régua de cada dimensão'
+                      : 'A régua de notas funciona igual; só não terá a contagem ao lado.'}
+                  </span>
+                </div>
+              )}
               <div className="grid gap-3 items-start" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))' }}>
                 <div>
                   <h3 className="text-xs font-semibold uppercase tracking-wide text-amber-400 mb-2 px-1">Dimensões CBF</h3>
@@ -1159,6 +1196,7 @@ export default function NovaAvaliacaoPage() {
               <p style={{ color: '#e2e8f0', fontSize: '12px', lineHeight: '1.5', margin: '0 0 14px' }}>{helpModal.desc}</p>
               <EscalaDescritor
                 dimKey={helpModal.dimKey}
+                evidencia={evidencia?.porDimensao[helpModal.dimKey] ?? null}
                 valor={helpModal.valor}
                 onEscolher={n => {
                   helpModal.setValue(helpModal.dimKey, String(n))
