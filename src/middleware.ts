@@ -36,6 +36,9 @@ export async function middleware(request: NextRequest) {
     '/clubes',
     '/jogos',
     '/analises',
+    // Precisa de entrada propria: '/analise-video'.startsWith('/analises')
+    // e' false, entao a rota ficaria sem redirect de servidor.
+    '/analise-video',
     '/atletas',
     '/avaliacoes',
     '/avaliacao-fisica',
@@ -77,6 +80,7 @@ export const config = {
     '/clubes/:path*',
     '/jogos/:path*',
     '/analises/:path*',
+    '/analise-video/:path*',
     '/atletas/:path*',
     '/avaliacoes/:path*',
     '/avaliacao-fisica/:path*',

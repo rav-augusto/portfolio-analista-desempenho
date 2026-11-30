@@ -1,0 +1,321 @@
+// Deteccao de corte e extracao de quadro, tudo no navegador.
+//
+// Por que aqui e nao no servidor: o video nao sai do aparelho. Um jogo
+// inteiro tem centenas de MB e e' imagem de menor de idade — subir isso
+// pra processar seria caro e desnecessario. O <video> ja' decodifica
+// local, e o canvas ja' le' os pixels.
+//
+// Por que isso existe: na analise manual do Laranja Mecanica x Danubio,
+// um corte em 1:09,74 passou despercebido e eu emendei dois lances
+// diferentes numa leitura so'. O corte e' a primeira coisa que o sistema
+// precisa saber, antes de qualquer analise.
+
+export type Corte = { t: number; score: number }
+
+export type Segmento = {
+  ordem: number
+  inicio: number
+  fim: number
+  duracao: number
+}
+
+export type ProgressoCortes = {
+  fase: 'amostrando' | 'refinando'
+  atual: number
+  total: number
+}
+
+const LARGURA_AMOSTRA = 64
+const ALTURA_AMOSTRA = 36
+
+/** Espera o seek terminar. O evento 'seeked' e' a unica garantia de que
+ *  o quadro em currentTime ja' esta' decodificado e pode ir pro canvas. */
+function irPara(video: HTMLVideoElement, t: number, sinal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    // Sem teto de tempo, um seek que nao emite 'seeked' (codec ruim,
+    // vídeo com taxa variável) deixa a promise pendurada pra sempre: a
+    // varredura trava em "Varrendo o vídeo" e o Cancelar nao resolve,
+    // porque o abort so' e' lido entre iteracoes. Aqui ele mata o await.
+    let pronto = false
+    const limpar = () => {
+      pronto = true
+      clearTimeout(timer)
+      video.removeEventListener('seeked', ok)
+      video.removeEventListener('error', erro)
+      sinal?.removeEventListener('abort', cancelou)
+    }
+    const ok = () => { if (!pronto) { limpar(); resolve() } }
+    const erro = () => {
+      if (!pronto) { limpar(); reject(new Error(`Falha ao posicionar o vídeo em ${t.toFixed(2)}s`)) }
+    }
+    const cancelou = () => { if (!pronto) { limpar(); reject(new DOMException('Cancelado', 'AbortError')) } }
+    const timer = setTimeout(() => {
+      if (!pronto) {
+        limpar()
+        reject(new Error(`O vídeo não respondeu ao buscar ${t.toFixed(2)}s. Tente converter o arquivo para MP4/H.264.`))
+      }
+    }, 5000)
+
+    if (sinal?.aborted) { cancelou(); return }
+    sinal?.addEventListener('abort', cancelou, { once: true })
+    video.addEventListener('seeked', ok, { once: true })
+    video.addEventListener('error', erro, { once: true })
+    video.currentTime = Math.min(t, Math.max(0, video.duration - 0.05))
+  })
+}
+
+/** Luma (cinza) numa grade pequena. Resolucao baixa de proposito: o que
+ *  distingue corte de panoramica e' a mudanca global, nao o detalhe. */
+function amostrarLuma(
+  video: HTMLVideoElement,
+  ctx: CanvasRenderingContext2D
+): Uint8ClampedArray {
+  ctx.drawImage(video, 0, 0, LARGURA_AMOSTRA, ALTURA_AMOSTRA)
+  const { data } = ctx.getImageData(0, 0, LARGURA_AMOSTRA, ALTURA_AMOSTRA)
+  const luma = new Uint8ClampedArray(LARGURA_AMOSTRA * ALTURA_AMOSTRA)
+  for (let i = 0, p = 0; i < data.length; i += 4, p++) {
+    luma[p] = (data[i] * 299 + data[i + 1] * 587 + data[i + 2] * 114) / 1000
+  }
+  return luma
+}
+
+function diferenca(a: Uint8ClampedArray, b: Uint8ClampedArray): number {
+  let soma = 0
+  for (let i = 0; i < a.length; i++) soma += Math.abs(a[i] - b[i])
+  return soma / (a.length * 255)
+}
+
+const mediana = (v: number[]): number => {
+  if (!v.length) return 0
+  const s = [...v].sort((x, y) => x - y)
+  const m = s.length >> 1
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2
+}
+
+/**
+ * Limiar tirado dos proprios dados, nao chutado.
+ *
+ * Na analise manual eu errei duas vezes escolhendo limiar na mao: com
+ * 0,12 perdi um corte real, com 0,02 marquei panoramica como corte. O
+ * que separou de verdade foi olhar a distribuicao — os cortes ficavam
+ * numa ordem de grandeza acima do resto.
+ *
+ * Mediana + k x MAD faz isso sozinho e se adapta a camera de cada video:
+ * camera tremida tem mediana alta e exige mais pra ser corte; camera de
+ * tripe tem mediana baixa e um corte pequeno ja' se destaca.
+ */
+function limiarAdaptativo(scores: number[]): number {
+  const med = mediana(scores)
+  const mad = mediana(scores.map(s => Math.abs(s - med)))
+  // Piso absoluto: sem ele, um video sem corte nenhum (mediana ~0, MAD ~0)
+  // transformaria qualquer ruido de compressao em corte.
+  return Math.max(0.045, med + 7 * mad)
+}
+
+/**
+ * Varre o video e devolve os instantes de corte.
+ *
+ * `passo` controla a precisao: 0,25s acha o corte dentro de um quarto de
+ * segundo, e o refino depois fecha pra ~1 quadro. Passo menor custa
+ * tempo linear — um jogo de 2 min em 0,25s da' ~500 seeks.
+ */
+export async function detectarCortes(
+  video: HTMLVideoElement,
+  opts: {
+    passo?: number
+    refinar?: boolean
+    onProgresso?: (p: ProgressoCortes) => void
+    sinal?: AbortSignal
+  } = {}
+): Promise<Corte[]> {
+  const passo = opts.passo ?? 0.25
+  const dur = video.duration
+  if (!isFinite(dur) || dur <= 0) throw new Error('Vídeo sem duração conhecida.')
+
+  const canvas = document.createElement('canvas')
+  canvas.width = LARGURA_AMOSTRA
+  canvas.height = ALTURA_AMOSTRA
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })
+  if (!ctx) throw new Error('Canvas 2D indisponível neste navegador.')
+
+  const total = Math.floor(dur / passo)
+  const scores: { t: number; score: number }[] = []
+  let anterior: Uint8ClampedArray | null = null
+
+  for (let i = 0, t = 0; t < dur - passo; i++, t += passo) {
+    if (opts.sinal?.aborted) throw new DOMException('Cancelado', 'AbortError')
+    await irPara(video, t, opts.sinal)
+    const atual = amostrarLuma(video, ctx)
+    if (anterior) scores.push({ t, score: diferenca(anterior, atual) })
+    anterior = atual
+    if (i % 8 === 0) opts.onProgresso?.({ fase: 'amostrando', atual: i, total })
+  }
+
+  if (scores.length < 4) return []
+
+  const limiar = limiarAdaptativo(scores.map(s => s.score))
+  const acima = scores.filter(s => s.score >= limiar).sort((a, b) => b.score - a.score)
+
+  // Agrupa deteccoes vizinhas. Depois de um corte a camera ainda assenta
+  // por alguns quadros e gera uma cauda de diferencas altas; sem agrupar,
+  // um corte vira quatro e aparecem "lances" de 0,3s que nao existem.
+  const cortes: Corte[] = []
+  for (const c of acima) {
+    if (!cortes.some(x => Math.abs(x.t - c.t) < 1.2)) cortes.push({ t: c.t, score: c.score })
+  }
+  cortes.sort((a, b) => a.t - b.t)
+
+  if (!opts.refinar) return cortes
+
+  // Refino: dentro da janela de um passo, acha o instante exato do corte
+  // por busca binaria. Serve pra nao cortar o lance com meio segundo de
+  // sobra, que atrapalha quem vai assistir o recorte depois.
+  for (let i = 0; i < cortes.length; i++) {
+    if (opts.sinal?.aborted) throw new DOMException('Cancelado', 'AbortError')
+    opts.onProgresso?.({ fase: 'refinando', atual: i, total: cortes.length })
+    cortes[i].t = await refinarCorte(video, ctx, cortes[i].t - passo, cortes[i].t + passo, opts.sinal)
+  }
+  return cortes
+}
+
+async function refinarCorte(
+  video: HTMLVideoElement,
+  ctx: CanvasRenderingContext2D,
+  de: number,
+  ate: number,
+  sinal?: AbortSignal
+): Promise<number> {
+  let a = Math.max(0, de)
+  let b = ate
+  await irPara(video, a, sinal)
+  let lumaA = amostrarLuma(video, ctx)
+
+  // ~1/30s: parar antes disso so' gasta seek, porque o video nao tem
+  // quadro intermediario pra entregar.
+  while (b - a > 0.034) {
+    const meio = (a + b) / 2
+    await irPara(video, meio, sinal)
+    const lumaMeio = amostrarLuma(video, ctx)
+    if (diferenca(lumaA, lumaMeio) > 0.02) {
+      b = meio
+    } else {
+      a = meio
+      lumaA = lumaMeio
+    }
+  }
+  return b
+}
+
+/** Transforma os cortes em segmentos utilizaveis, descartando lasca. */
+export function segmentar(cortes: Corte[], duracao: number, minimo = 1.0): Segmento[] {
+  const limites = [0, ...cortes.map(c => c.t).filter(t => t > minimo && t < duracao - 0.3), duracao]
+  const segs: Segmento[] = []
+  for (let i = 0; i < limites.length - 1; i++) {
+    const d = limites[i + 1] - limites[i]
+    if (d < minimo) continue
+    segs.push({ ordem: segs.length + 1, inicio: limites[i], fim: limites[i + 1], duracao: d })
+  }
+  return segs
+}
+
+/** Um quadro em JPEG, pra mandar pra IA ou desenhar em cima. */
+export async function extrairQuadro(
+  video: HTMLVideoElement,
+  t: number,
+  opts: { larguraMax?: number; qualidade?: number } = {}
+): Promise<{ dataUrl: string; largura: number; altura: number }> {
+  await irPara(video, t)
+  const larguraMax = opts.larguraMax ?? 1280
+  const escala = Math.min(1, larguraMax / video.videoWidth)
+  const largura = Math.round(video.videoWidth * escala)
+  const altura = Math.round(video.videoHeight * escala)
+
+  const canvas = document.createElement('canvas')
+  canvas.width = largura
+  canvas.height = altura
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new Error('Canvas 2D indisponível neste navegador.')
+  ctx.drawImage(video, 0, 0, largura, altura)
+  return {
+    dataUrl: canvas.toDataURL('image/jpeg', opts.qualidade ?? 0.85),
+    largura,
+    altura,
+  }
+}
+
+/**
+ * Quadro inteiro com um circulo laranja em cima do atleta.
+ *
+ * A IA nao consegue achar sozinha um jogador de 30 pixels no meio de 22.
+ * O circulo e' a ponte entre o clique do analista e o que o modelo ve' —
+ * e e' o que permite a leitura falar "ele" com algum sentido.
+ */
+export async function extrairQuadroComMarca(
+  video: HTMLVideoElement,
+  t: number,
+  ponto: { x: number; y: number },
+  opts: { larguraMax?: number } = {}
+): Promise<{ dataUrl: string; largura: number; altura: number }> {
+  await irPara(video, t)
+  const larguraMax = opts.larguraMax ?? 1280
+  const escala = Math.min(1, larguraMax / video.videoWidth)
+  const largura = Math.round(video.videoWidth * escala)
+  const altura = Math.round(video.videoHeight * escala)
+
+  const canvas = document.createElement('canvas')
+  canvas.width = largura
+  canvas.height = altura
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new Error('Canvas 2D indisponível neste navegador.')
+  ctx.drawImage(video, 0, 0, largura, altura)
+
+  // Raio proporcional a altura do quadro: num video 4K o circulo de 30px
+  // sumiria, e num 480p cobriria meio time.
+  const raio = Math.max(14, Math.round(altura * 0.055))
+  ctx.beginPath()
+  ctx.arc(ponto.x * largura, ponto.y * altura, raio, 0, Math.PI * 2)
+  ctx.strokeStyle = '#f59e0b'
+  ctx.lineWidth = Math.max(2, Math.round(altura / 240))
+  ctx.stroke()
+
+  return { dataUrl: canvas.toDataURL('image/jpeg', 0.85), largura, altura }
+}
+
+/**
+ * Recorte ampliado em volta de um ponto normalizado (0..1).
+ *
+ * Existe por um motivo medido: na camera de linha lateral o atleta ocupa
+ * ~30 pixels de altura num quadro de 720p. Mandar o quadro inteiro pra IA
+ * gasta token e entrega o atleta ilegivel. O recorte em volta do clique
+ * entrega o mesmo atleta com 4 a 8 vezes mais pixels, pelo mesmo custo.
+ */
+export async function extrairRecorte(
+  video: HTMLVideoElement,
+  t: number,
+  ponto: { x: number; y: number },
+  opts: { larguraRel?: number; alturaRel?: number; larguraSaida?: number } = {}
+): Promise<{ dataUrl: string; largura: number; altura: number }> {
+  await irPara(video, t)
+  const lr = opts.larguraRel ?? 0.28
+  const ar = opts.alturaRel ?? 0.22
+  const vw = video.videoWidth
+  const vh = video.videoHeight
+
+  const cw = Math.round(vw * lr)
+  const ch = Math.round(vh * ar)
+  // Prende o recorte dentro do quadro: um clique perto da borda geraria
+  // origem negativa e o canvas devolveria faixa preta.
+  const cx = Math.round(Math.min(Math.max(ponto.x * vw - cw / 2, 0), Math.max(0, vw - cw)))
+  const cy = Math.round(Math.min(Math.max(ponto.y * vh - ch / 2, 0), Math.max(0, vh - ch)))
+
+  const larguraSaida = opts.larguraSaida ?? 900
+  const escala = larguraSaida / cw
+  const canvas = document.createElement('canvas')
+  canvas.width = larguraSaida
+  canvas.height = Math.round(ch * escala)
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new Error('Canvas 2D indisponível neste navegador.')
+  ctx.imageSmoothingQuality = 'high'
+  ctx.drawImage(video, cx, cy, cw, ch, 0, 0, canvas.width, canvas.height)
+  return { dataUrl: canvas.toDataURL('image/jpeg', 0.88), largura: canvas.width, altura: canvas.height }
+}

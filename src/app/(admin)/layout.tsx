@@ -24,6 +24,7 @@ import {
   PenTool,
   LayoutTemplate,
   Zap,
+  Video,
 } from 'lucide-react'
 
 const adminMenu: AppMenuItem[] = [
@@ -36,6 +37,7 @@ const adminMenu: AppMenuItem[] = [
   { href: '/atletas', icon: Users, label: 'Atletas' },
   { href: '/comissao-tecnica', icon: UsersRound, label: 'Comissão Técnica' },
   { href: '/escalacoes', icon: Shirt, label: 'Escalações' },
+  { href: '/analise-video', icon: Video, label: 'Análise de Vídeo', hideForProfessor: true },
   { href: '/anotacoes', icon: PenTool, label: 'Anotações Táticas', hideForProfessor: true },
   { href: '/prancheta', icon: LayoutTemplate, label: 'Prancheta Tática', hideForProfessor: true },
   { href: '/jogos', icon: Gamepad2, label: 'Jogos', hideForProfessor: true },

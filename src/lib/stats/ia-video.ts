@@ -1,0 +1,229 @@
+// Leitura de UM lance a partir de quadros do video.
+//
+// Tudo aqui foi escrito depois de analisar dois lances na mao (Laranja
+// Mecanica x Danubio, 07/08/2026) e errar quatro vezes no processo. Cada
+// regra do prompt existe por causa de um erro especifico:
+//
+//  - confundi uma bola reserva parada atras da trave com a bola em jogo
+//    -> a IA precisa poder dizer "nao vi a bola"
+//  - emendei dois lances separados por um corte numa narrativa so'
+//    -> a IA so' recebe quadros de dentro de um lance
+//  - afirmei "barreira" quando "jogadores fora da area" era igualmente
+//    compativel -> leitura ambigua vira pergunta, nao vira afirmacao
+//  - li "finalizacao na pequena area" sem saber que foi de pe nao
+//    dominante -> o que o analista viu entra separado e manda mais
+//
+// A quinta licao nao e' de prompt: na camera de linha lateral o atleta
+// tem ~30 pixels. Pe, numero da camisa e toque nao existem nos dados.
+
+import { reguaParaPrompt } from './descritores'
+
+export type Confianca = 'alta' | 'media' | 'baixa'
+export type TipoLance = 'bola_rolando' | 'bola_parada' | 'penalti' | 'sem_bola'
+export type ResultadoLance = 'positivo' | 'neutro' | 'negativo'
+
+export type NotaSugerida = {
+  dim: string
+  nota: number
+  confianca: Confianca
+  justificativa: string
+}
+
+export type LeituraLance = {
+  descricao: string
+  tipo_sugerido: TipoLance
+  resultado: ResultadoLance
+  notas: NotaSugerida[]
+  sem_base: { dim: string; motivo: string }[]
+  perguntas: string[]
+}
+
+export type ContextoLance = {
+  atleta: string
+  posicao: string | null
+  categoria: string
+  adversario: string | null
+  cor_equipe: string
+  cor_adversario: string
+  inicio_s: number
+  fim_s: number
+  /** Em METROS, como o cadastro guarda (atletas.altura e' DECIMAL(3,2)). */
+  altura_m: number | null
+  /** Em que quadro (indice, a partir de 1) o analista clicou no atleta. */
+  quadros_marcados: number[]
+  /** REGRA 3: o que so' quem estava no jogo viu. Entra identificado. */
+  relato_analista?: string | null
+  /** Benchmark da posicao e categoria, pra IA ancorar a nota sugerida. */
+  benchmark?: Record<string, number>
+}
+
+export const SISTEMA_LEITURA_LANCE = `Você é um analista de desempenho de futebol de base lendo UM lance isolado a partir de quadros extraídos de um vídeo de jogo.
+
+Quem lê o seu texto é um analista com certificação CBF Academy que está aprendendo a converter o que vê em nota. Ele vai estudar a sua leitura e construir a metodologia dele em cima dela. Por isso o seu trabalho não é parecer confiante — é ser auditável.
+
+## A regra que vale mais que todas as outras
+
+**Você pode e deve dizer que não viu.**
+
+As imagens vêm de câmera de linha lateral, a dezenas de metros. O atleta costuma ocupar entre 25 e 90 pixels de altura. Nessa escala existem coisas que simplesmente NÃO ESTÃO nos dados:
+
+- qual pé tocou na bola
+- número da camisa
+- qualidade do toque, do domínio, do corte
+- expressão, direção do olhar
+- a bola, quando está parada no gramado longe de um jogador
+
+Se te perguntarem algo que depende disso, a resposta correta é registrar a dimensão em "sem_base" com o motivo. **Nunca preencha por plausibilidade.** Uma nota inventada é pior que campo vazio, porque entra na ficha do atleta com cara de medição e ninguém mais consegue distinguir depois.
+
+Cuidado específico, porque já aconteceu: objeto branco e redondo perto do gol frequentemente é bola reserva parada atrás da trave, não a bola em jogo. Se o objeto não se move entre quadros, não é a bola.
+
+## Leitura ambígua vira pergunta, não vira afirmação
+
+Quando a imagem comporta duas leituras diferentes e elas levariam a avaliações diferentes, não escolha. Descreva as duas e coloque a dúvida em "perguntas". Exemplo real: jogadores enfileirados vistos de ângulo raso são igualmente compatíveis com barreira de falta e com jogadores parados fora da área num pênalti — e a avaliação muda completamente conforme o caso.
+
+## O que você recebe e o que não recebe
+
+Você recebe apenas quadros de DENTRO de um único lance, já separado por corte. Não especule sobre o que veio antes ou depois: você não tem essa informação, e encadear lances que o vídeo separou produz jogadas que nunca aconteceram.
+
+Quando houver relato do analista, ele vem marcado como tal. **Esse relato tem precedência sobre a sua leitura das imagens** — ele estava no campo e você está olhando 30 pixels. Use o relato para corrigir ou completar, e diga na justificativa quando uma nota se apoia nele.
+
+## Nota por dimensão
+
+Sugira nota apenas para as dimensões que ESTE lance realmente testa. Um lance isolado costuma tocar de uma a três dimensões. Sugerir nota para dez é ruído.
+
+Use a régua oficial abaixo. Nunca use 3,0 como nota de dúvida — dúvida vai em "sem_base", não vira nota média.
+
+Compare com o benchmark da posição e categoria quando ele for fornecido, e diga na justificativa se o que você viu está acima, dentro ou abaixo dele.
+
+E registre sempre: **uma amostra de um lance não é frequência.** Se o atleta executou bem uma vez, a justificativa deve dizer que é uma ocorrência, não um padrão.
+
+## Formato da resposta
+
+Responda SOMENTE com um objeto JSON válido, sem cercas de código e sem texto fora dele:
+
+{
+  "descricao": "o que acontece no lance, 2 a 4 frases, em português",
+  "tipo_sugerido": "bola_rolando" | "bola_parada" | "penalti" | "sem_bola",
+  "resultado": "positivo" | "neutro" | "negativo",
+  "notas": [
+    { "dim": "<chave da dimensão>", "nota": <0.5 a 5.0>, "confianca": "alta"|"media"|"baixa",
+      "justificativa": "por que essa nota, citando o que você viu" }
+  ],
+  "sem_base": [ { "dim": "<chave>", "motivo": "o que faltava na imagem" } ],
+  "perguntas": [ "pergunta objetiva para o analista responder" ]
+}
+
+Chaves válidas de dimensão: forca, velocidade, tecnica, dinamica, inteligencia, um_contra_um, atitude, potencial, penetracao, cobertura_ofensiva, espaco_com_bola, espaco_sem_bola, mobilidade, unidade_ofensiva, contencao, cobertura_defensiva, equilibrio_recuperacao, equilibrio_defensivo, concentracao_def, unidade_defensiva.
+
+"notas" pode vir vazio. "perguntas" quase nunca deveria vir vazio — há sempre algo que só quem estava no jogo sabe.`
+
+export function sistemaLeituraLance(dimensoes?: string[]): string {
+  return `${SISTEMA_LEITURA_LANCE}
+
+---
+
+# Régua oficial de notas
+
+${reguaParaPrompt(dimensoes)}`
+}
+
+const seg = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`
+
+export function montarPromptLance(c: ContextoLance, totalQuadros: number): string {
+  const linhas: string[] = []
+  linhas.push(`# Lance de ${seg(c.inicio_s)} a ${seg(c.fim_s)} (${(c.fim_s - c.inicio_s).toFixed(1)}s)`)
+  linhas.push('')
+  linhas.push('## Atleta observado')
+  linhas.push(`- Nome: ${c.atleta}`)
+  if (c.posicao) linhas.push(`- Posição: ${c.posicao}`)
+  linhas.push(`- Categoria: ${c.categoria}`)
+  if (c.altura_m) linhas.push(`- Altura: ${c.altura_m.toFixed(2)}m`)
+  linhas.push(`- Veste: ${c.cor_equipe}`)
+  linhas.push(`- Adversário veste: ${c.cor_adversario}${c.adversario ? ` (${c.adversario})` : ''}`)
+  linhas.push('')
+
+  linhas.push('## Como achar o atleta nos quadros')
+  linhas.push(
+    `São ${totalQuadros} quadros em ordem cronológica. Nos quadros ${c.quadros_marcados.join(', ')} ` +
+    'o analista marcou a posição dele com um círculo laranja desenhado por cima. ' +
+    'Nos demais quadros, siga o mesmo jogador pela continuidade do movimento.'
+  )
+  linhas.push(
+    'Se em algum quadro você não tiver certeza de qual jogador é ele, diga isso em "perguntas" ' +
+    'em vez de arriscar — atribuir uma ação ao jogador errado estraga a ficha de dois atletas de uma vez.'
+  )
+  linhas.push('')
+
+  if (c.benchmark && Object.keys(c.benchmark).length) {
+    linhas.push(`## Benchmark esperado (${c.posicao ?? 'posição não informada'}, ${c.categoria})`)
+    linhas.push(
+      Object.entries(c.benchmark)
+        .map(([k, v]) => `${k}=${v.toFixed(1)}`)
+        .join('  ')
+    )
+    linhas.push('')
+  }
+
+  if (c.relato_analista?.trim()) {
+    linhas.push('## RELATO DO ANALISTA — tem precedência sobre as imagens')
+    linhas.push(c.relato_analista.trim())
+    linhas.push('')
+    linhas.push(
+      'Ele estava no jogo. Quando a sua leitura das imagens divergir do relato, o relato vale. ' +
+      'Diga na justificativa quais notas se apoiam nele.'
+    )
+    linhas.push('')
+  }
+
+  linhas.push('Leia o lance e responda no formato JSON especificado.')
+  return linhas.join('\n')
+}
+
+const TIPOS_VALIDOS: TipoLance[] = ['bola_rolando', 'bola_parada', 'penalti', 'sem_bola']
+const RESULTADOS_VALIDOS: ResultadoLance[] = ['positivo', 'neutro', 'negativo']
+const CONFIANCAS_VALIDAS: Confianca[] = ['alta', 'media', 'baixa']
+
+/**
+ * Parser tolerante: modelo as vezes embrulha o JSON em cerca de codigo.
+ *
+ * Tolerante no formato, rigoroso no conteudo. O que sai daqui vai direto
+ * pro banco (colunas com CHECK) e pro render (`nota.toFixed`), entao
+ * valor fora da lista ou nota em texto derrubaria um ou outro — e o
+ * valor ruim ficaria gravado no JSONB, quebrando o lance toda vez que
+ * fosse aberto.
+ */
+export function parseLeitura(texto: string): LeituraLance | null {
+  let t = texto.trim()
+  const cerca = t.match(/```(?:json)?\s*([\s\S]*?)```/)
+  if (cerca) t = cerca[1].trim()
+  const ini = t.indexOf('{')
+  const fim = t.lastIndexOf('}')
+  if (ini < 0 || fim <= ini) return null
+  try {
+    const o = JSON.parse(t.slice(ini, fim + 1)) as Partial<LeituraLance>
+    if (typeof o.descricao !== 'string') return null
+    return {
+      descricao: o.descricao,
+      tipo_sugerido: TIPOS_VALIDOS.includes(o.tipo_sugerido as TipoLance)
+        ? (o.tipo_sugerido as TipoLance) : 'bola_rolando',
+      resultado: RESULTADOS_VALIDOS.includes(o.resultado as ResultadoLance)
+        ? (o.resultado as ResultadoLance) : 'neutro',
+      notas: Array.isArray(o.notas)
+        ? o.notas
+            .filter(n => n && typeof n.dim === 'string')
+            .map(n => ({
+              dim: n.dim,
+              // Numero as vezes vem como string ("4.0") em JSON livre.
+              nota: Number(n.nota),
+              confianca: CONFIANCAS_VALIDAS.includes(n.confianca) ? n.confianca : 'baixa',
+              justificativa: typeof n.justificativa === 'string' ? n.justificativa : '',
+            }))
+            .filter(n => Number.isFinite(n.nota) && n.nota > 0 && n.nota <= 5)
+        : [],
+      sem_base: Array.isArray(o.sem_base) ? o.sem_base.filter(s => s && typeof s.dim === 'string') : [],
+      perguntas: Array.isArray(o.perguntas) ? o.perguntas.filter(p => typeof p === 'string') : [],
+    }
+  } catch {
+    return null
+  }
+}

@@ -1,0 +1,731 @@
+'use client'
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useParams, useRouter } from 'next/navigation'
+import { createClient } from '@/lib/supabase/client'
+import { useUser } from '@/hooks/useUser'
+import { obterBenchmark } from '@/lib/stats/benchmark'
+import { DIMS_20 } from '@/lib/stats/benchmark'
+import {
+  detectarCortes, segmentar, extrairQuadroComMarca, extrairRecorte,
+  type ProgressoCortes,
+} from '@/lib/video/cortes'
+import type { LeituraLance, TipoLance } from '@/lib/stats/ia-video'
+import { Fechamento } from '@/components/analise-video/Fechamento'
+import {
+  PageHeader, Card, Button, Select, Textarea, Spinner, Badge, Modal,
+} from '@/components/app'
+import {
+  FileVideo, Scissors, Sparkles, Crosshair, Save, AlertTriangle, Trash2, ChevronLeft,
+} from 'lucide-react'
+
+type Marcacao = { t: number; x: number; y: number }
+
+type Lance = {
+  id: string
+  ordem: number
+  inicio_s: number
+  fim_s: number
+  tipo: TipoLance | 'indefinido'
+  resultado: 'positivo' | 'neutro' | 'negativo' | null
+  marcacoes: Marcacao[]
+  leitura_ia: string | null
+  leitura_analista: string | null
+  notas_sugeridas: LeituraLance['notas']
+  sem_base: LeituraLance['sem_base']
+}
+
+type Analise = {
+  id: string
+  titulo: string
+  adversario: string | null
+  data_jogo: string | null
+  categoria: string | null
+  posicao: string | null
+  arquivo_nome: string | null
+  arquivo_tamanho: number | null
+  duracao_s: number | null
+  criado_por: string | null
+  atletas: { nome: string; altura: number | null } | { nome: string; altura: number | null }[] | null
+}
+
+const TIPOS: { v: TipoLance | 'indefinido'; label: string }[] = [
+  { v: 'indefinido', label: 'A classificar' },
+  { v: 'bola_rolando', label: 'Bola rolando' },
+  { v: 'bola_parada', label: 'Bola parada' },
+  { v: 'penalti', label: 'Pênalti' },
+  { v: 'sem_bola', label: 'Movimentação sem bola' },
+]
+
+const mmss = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`
+const rotuloDim = (k: string) => DIMS_20.find(d => d.key === k)?.label ?? k
+
+export default function EditorAnaliseVideo() {
+  const { id } = useParams<{ id: string }>()
+  const router = useRouter()
+  const supabase = createClient()
+  const { canEdit } = useUser()
+
+  const videoRef = useRef<HTMLVideoElement>(null)
+  const abortRef = useRef<AbortController | null>(null)
+
+  const [analise, setAnalise] = useState<Analise | null>(null)
+  const [lances, setLances] = useState<Lance[]>([])
+  const [carregando, setCarregando] = useState(true)
+
+  const [videoUrl, setVideoUrl] = useState<string | null>(null)
+  const [arquivo, setArquivo] = useState<File | null>(null)
+  const [dims, setDims] = useState<{ w: number; h: number } | null>(null)
+
+  const [detectando, setDetectando] = useState(false)
+  const [progresso, setProgresso] = useState<ProgressoCortes | null>(null)
+
+  const [selecionado, setSelecionado] = useState<string | null>(null)
+  const [aba, setAba] = useState<'lance' | 'fechamento'>('lance')
+  const [confirmarRedeteccao, setConfirmarRedeteccao] = useState(false)
+  const [analisando, setAnalisando] = useState(false)
+  const [erro, setErro] = useState<string | null>(null)
+  const [salvo, setSalvo] = useState<string | null>(null)
+
+  const atleta = useMemo(() => {
+    const a = analise?.atletas
+    return Array.isArray(a) ? a[0] : a
+  }, [analise])
+
+  const lance = useMemo(() => lances.find(l => l.id === selecionado) ?? null, [lances, selecionado])
+
+  // canEdit do useUser e' uma funcao que recebe o dono da linha, nao um
+  // booleano. Resolvo uma vez aqui pra nao espalhar a chamada.
+  const podeEditar = canEdit(analise?.criado_por)
+  const lidos = lances.filter(l => l.leitura_ia).length
+  const comRelato = lances.filter(l => l.leitura_analista?.trim()).length
+
+  useEffect(() => {
+    void carregar()
+    return () => { abortRef.current?.abort() }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id])
+
+  // Libera o object URL quando trocar de arquivo ou sair da pagina, senao
+  // o blob do video inteiro fica preso na memoria da aba.
+  useEffect(() => {
+    if (!videoUrl) return
+    return () => URL.revokeObjectURL(videoUrl)
+  }, [videoUrl])
+
+  const carregar = async () => {
+    const [a, l] = await Promise.all([
+      supabase
+        .from('analises_video')
+        .select('id, titulo, adversario, data_jogo, categoria, posicao, arquivo_nome, arquivo_tamanho, duracao_s, criado_por, atletas(nome, altura)')
+        .eq('id', id)
+        .single(),
+      supabase
+        .from('lances_video')
+        .select('id, ordem, inicio_s, fim_s, tipo, resultado, marcacoes, leitura_ia, leitura_analista, notas_sugeridas, sem_base')
+        .eq('analise_id', id)
+        .order('ordem'),
+    ])
+    if (a.data) setAnalise(a.data as unknown as Analise)
+    if (l.data) setLances(l.data as unknown as Lance[])
+    setCarregando(false)
+  }
+
+  const abrirVideo = (f: File) => {
+    setErro(null)
+    if (analise?.arquivo_nome && analise.arquivo_nome !== f.name) {
+      setErro(
+        `Esta análise foi feita com "${analise.arquivo_nome}". Você abriu "${f.name}". ` +
+        'Os tempos dos lances só batem se for o mesmo arquivo.'
+      )
+    }
+    setArquivo(f)
+    setVideoUrl(URL.createObjectURL(f))
+  }
+
+  const aoCarregarMetadata = async () => {
+    const v = videoRef.current
+    if (!v || !arquivo) return
+    setDims({ w: v.videoWidth, h: v.videoHeight })
+    if (podeEditar && (!analise?.arquivo_nome || analise.duracao_s == null)) {
+      await supabase.from('analises_video').update({
+        arquivo_nome: arquivo.name,
+        arquivo_tamanho: arquivo.size,
+        duracao_s: Number(v.duration.toFixed(2)),
+      }).eq('id', id)
+    }
+  }
+
+  const detectar = async () => {
+    const v = videoRef.current
+    if (!v) return
+    setErro(null)
+    setDetectando(true)
+    const ctrl = new AbortController()
+    abortRef.current = ctrl
+    const eraPausado = v.paused
+    // Com o video tocando, cada quadro amostrado avanca junto com a
+    // reproducao e a diferenca medida vira "seek + playback" em vez de
+    // corte. Isso levanta a mediana, o limiar adaptativo sobe e cortes
+    // reais passam batido — o erro que esta feature existe pra evitar.
+    v.pause()
+    try {
+      const cortes = await detectarCortes(v, {
+        passo: 0.25,
+        refinar: true,
+        sinal: ctrl.signal,
+        onProgresso: setProgresso,
+      })
+      const segs = segmentar(cortes, v.duration)
+
+      // Substitui o roteiro inteiro. Mesclar com o anterior parece mais
+      // gentil, mas deixaria lances orfaos apontando pra tempos de uma
+      // deteccao antiga — e e' impossivel saber qual dos dois vale.
+      await supabase.from('lances_video').delete().eq('analise_id', id)
+      const { data, error } = await supabase
+        .from('lances_video')
+        .insert(segs.map(s => ({
+          analise_id: id,
+          ordem: s.ordem,
+          inicio_s: Number(s.inicio.toFixed(2)),
+          fim_s: Number(s.fim.toFixed(2)),
+        })))
+        .select('id, ordem, inicio_s, fim_s, tipo, resultado, marcacoes, leitura_ia, leitura_analista, notas_sugeridas, sem_base')
+      if (error) throw new Error(error.message)
+      setLances((data ?? []) as unknown as Lance[])
+      setSelecionado(null)
+    } catch (e) {
+      if ((e as Error)?.name !== 'AbortError') {
+        setErro(e instanceof Error ? e.message : 'Falha ao detectar os lances.')
+      }
+    } finally {
+      setDetectando(false)
+      setProgresso(null)
+      abortRef.current = null
+      if (!eraPausado) void v.play()
+    }
+  }
+
+  const irParaLance = (l: Lance) => {
+    setSelecionado(l.id)
+    setAba('lance')
+    const v = videoRef.current
+    if (v) { v.pause(); v.currentTime = l.inicio_s + 0.05 }
+  }
+
+  /** Clique no quadro = "o atleta está aqui, neste instante". */
+  const marcar = useCallback((ev: React.MouseEvent<HTMLDivElement>) => {
+    const v = videoRef.current
+    if (!v || !lance || !podeEditar) return
+    const r = ev.currentTarget.getBoundingClientRect()
+    // A faixa de baixo e' o controle nativo do video. Ignorar o clique ali
+    // (em vez de encurtar o overlay) e' o que mantem r.height igual a
+    // altura do quadro: encurtando a caixa, todo y sairia esticado e o
+    // circulo mandado pra IA cairia abaixo do atleta, que tem ~30px.
+    const ALTURA_CONTROLES = 48
+    if (ev.clientY > r.bottom - ALTURA_CONTROLES) return
+    const x = (ev.clientX - r.left) / r.width
+    const y = (ev.clientY - r.top) / r.height
+    if (x < 0 || x > 1 || y < 0 || y > 1) return
+    const nova: Marcacao = { t: Number(v.currentTime.toFixed(2)), x: Number(x.toFixed(4)), y: Number(y.toFixed(4)) }
+    setLances(prev => prev.map(l =>
+      l.id === lance.id
+        ? { ...l, marcacoes: [...l.marcacoes, nova].sort((a, b) => a.t - b.t) }
+        : l
+    ))
+  }, [lance, podeEditar])
+
+  const removerMarcacao = (i: number) => {
+    if (!lance) return
+    setLances(prev => prev.map(l =>
+      l.id === lance.id ? { ...l, marcacoes: l.marcacoes.filter((_, k) => k !== i) } : l
+    ))
+  }
+
+  const atualizarLance = (campos: Partial<Lance>) => {
+    if (!lance) return
+    setLances(prev => prev.map(l => (l.id === lance.id ? { ...l, ...campos } : l)))
+  }
+
+  const salvarLance = async () => {
+    if (!lance) return
+    setSalvo(null)
+    const { error } = await supabase.from('lances_video').update({
+      tipo: lance.tipo,
+      resultado: lance.resultado,
+      marcacoes: lance.marcacoes,
+      leitura_analista: lance.leitura_analista,
+    }).eq('id', lance.id)
+    setSalvo(error ? null : 'Lance salvo.')
+    if (error) setErro(error.message)
+    else setTimeout(() => setSalvo(null), 2500)
+  }
+
+  const analisar = async () => {
+    const v = videoRef.current
+    if (!v || !lance || !analise) return
+    if (lance.marcacoes.length === 0) {
+      setErro('Marque o atleta em pelo menos um instante antes de pedir a leitura — sem isso a IA não sabe qual jogador olhar.')
+      return
+    }
+    setErro(null)
+    setAnalisando(true)
+    const eraPausado = v.paused
+    v.pause()
+
+    try {
+      // Cada marcacao vira dois quadros: o inteiro com o circulo, que da'
+      // contexto tatico, e o recorte ampliado, que da' corpo e postura.
+      // Oito e' o teto da rota; acima disso os quadros se repetem.
+      const marcas = lance.marcacoes.slice(0, 4)
+      const quadros: string[] = []
+      const quadrosMarcados: number[] = []
+      for (const m of marcas) {
+        const inteiro = await extrairQuadroComMarca(v, m.t, m)
+        quadros.push(inteiro.dataUrl)
+        quadrosMarcados.push(quadros.length)
+        const zoom = await extrairRecorte(v, m.t, m)
+        quadros.push(zoom.dataUrl)
+      }
+
+      // Teto de corpo de funcao serverless na Vercel e' 4,5 MB. Estourar
+      // devolve uma pagina de erro da plataforma, nao JSON — o handler
+      // nem roda, e a mensagem que chega no analista seria um erro de
+      // parse. Melhor barrar aqui, com um texto que diz o que fazer.
+      const bytes = quadros.reduce((s, q) => s + q.length, 0)
+      if (bytes > 3_600_000) {
+        throw new Error(
+          `Os ${quadros.length} quadros somam ${(bytes / 1_048_576).toFixed(1)} MB e não cabem num envio. ` +
+          'Use menos marcações neste lance (2 já bastam).'
+        )
+      }
+
+      const cat = analise.categoria ?? 'U17'
+      const bench = obterBenchmark(analise.posicao, cat)
+
+      const res = await fetch('/api/analise-lance', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          quadros,
+          contexto: {
+            atleta: atleta?.nome ?? 'Atleta',
+            posicao: analise.posicao,
+            categoria: cat,
+            // atletas.altura e' DECIMAL(3,2), ou seja, metros.
+            altura_m: atleta?.altura ?? null,
+            adversario: analise.adversario,
+            cor_equipe: 'laranja',
+            cor_adversario: 'azul claro',
+            inicio_s: lance.inicio_s,
+            fim_s: lance.fim_s,
+            quadros_marcados: quadrosMarcados,
+            relato_analista: lance.leitura_analista,
+            benchmark: bench,
+          },
+        }),
+      })
+      // Quando a plataforma rejeita antes do handler (corpo grande, timeout),
+      // o corpo e' HTML. res.json() direto estouraria com "Unexpected token",
+      // que nao diz nada pra quem esta' usando.
+      const bruto = await res.text()
+      let json: { leitura?: LeituraLance; error?: string } = {}
+      try { json = JSON.parse(bruto) } catch {
+        throw new Error(
+          res.ok
+            ? 'A resposta veio num formato inesperado.'
+            : `O servidor recusou a chamada (HTTP ${res.status}).`
+        )
+      }
+      if (!res.ok || !json.leitura) throw new Error(json?.error ?? 'Falha na leitura.')
+
+      const leitura = json.leitura
+      const texto = montarTextoLeitura(leitura)
+      const campos = {
+        tipo: (lance.tipo === 'indefinido' ? leitura.tipo_sugerido : lance.tipo) as Lance['tipo'],
+        resultado: lance.resultado ?? leitura.resultado,
+        leitura_ia: texto,
+        notas_sugeridas: leitura.notas,
+        sem_base: leitura.sem_base,
+      }
+      atualizarLance(campos)
+      // Checar o erro aqui nao e' zelo: sem isso a leitura aparece na
+      // tela, o analista acha que salvou, recarrega e ela sumiu — com a
+      // chamada Opus+visao ja' paga.
+      const { error: erroSalvar } = await supabase
+        .from('lances_video')
+        .update({ ...campos, marcacoes: lance.marcacoes })
+        .eq('id', lance.id)
+      if (erroSalvar) {
+        setErro(`A leitura foi gerada mas não salvou: ${erroSalvar.message}. Copie o texto antes de sair da página.`)
+      }
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : 'Falha ao analisar o lance.')
+    } finally {
+      setAnalisando(false)
+      if (!eraPausado) void v.play()
+    }
+  }
+
+  if (carregando) return <div className="flex justify-center py-16"><Spinner /></div>
+  if (!analise) return <p className="text-muted">Análise não encontrada.</p>
+
+  const pct = progresso ? Math.round((progresso.atual / Math.max(1, progresso.total)) * 100) : 0
+
+  return (
+    <div>
+      <PageHeader
+        eyebrow={atleta?.nome ?? 'Atleta'}
+        title={analise.titulo}
+        description={[
+          analise.adversario ? `x ${analise.adversario}` : null,
+          analise.categoria,
+          analise.posicao,
+        ].filter(Boolean).join(' · ')}
+        actions={
+          <Button variant="ghost" onClick={() => router.push('/analise-video')}>
+            <ChevronLeft className="w-4 h-4" /> Voltar
+          </Button>
+        }
+      />
+
+      {erro && (
+        <Card className="p-3 sm:p-4 mb-4 border-red-500/40">
+          <p className="text-sm text-red-500 flex items-start gap-2">
+            <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" /> {erro}
+          </p>
+        </Card>
+      )}
+
+      {!videoUrl ? (
+        <Card className="p-6 sm:p-10 text-center">
+          <FileVideo className="w-10 h-10 mx-auto text-faint" />
+          <h3 className="font-semibold mt-3">Abra o vídeo do jogo</h3>
+          <p className="text-sm text-muted mt-1 max-w-lg mx-auto">
+            O arquivo fica no seu aparelho e <strong>não é enviado</strong>. O navegador separa os lances sozinho.
+            Só os quadros que você escolher mandar pra leitura saem daqui.
+          </p>
+          {analise.arquivo_nome && (
+            <p className="text-xs text-faint mt-2">Última vez você usou: {analise.arquivo_nome}</p>
+          )}
+          <label className="inline-block mt-4">
+            <span className="sr-only">Escolher arquivo de vídeo</span>
+            <input
+              type="file"
+              accept="video/*"
+              className="block text-sm file:mr-3 file:px-4 file:py-2 file:rounded-lg file:border-0 file:bg-brand file:text-white file:cursor-pointer"
+              onChange={e => { const f = e.target.files?.[0]; if (f) abrirVideo(f) }}
+            />
+          </label>
+        </Card>
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-[1fr_380px] gap-4">
+          <div className="space-y-4">
+            <Card className="p-3 sm:p-4">
+              <div
+                className="relative w-full bg-black rounded-lg overflow-hidden"
+                style={dims ? { aspectRatio: `${dims.w} / ${dims.h}` } : undefined}
+              >
+                <video
+                  ref={videoRef}
+                  src={videoUrl}
+                  controls
+                  playsInline
+                  preload="auto"
+                  className="w-full h-full"
+                  onLoadedMetadata={aoCarregarMetadata}
+                />
+                {lance && podeEditar && (
+                  <div
+                    onClick={marcar}
+                    className="absolute inset-0 cursor-crosshair"
+                    title="Clique em cima do atleta para marcar onde ele está"
+                  >
+                    {lance.marcacoes.map((m, i) => (
+                      <span
+                        key={i}
+                        className="absolute w-9 h-9 -ml-[18px] -mt-[18px] rounded-full border-2 border-amber-400 pointer-events-none"
+                        style={{ left: `${m.x * 100}%`, top: `${m.y * 100}%` }}
+                      />
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 mt-3">
+                <Button
+                  onClick={() => (lances.length > 0 ? setConfirmarRedeteccao(true) : void detectar())}
+                  disabled={detectando || !podeEditar}
+                >
+                  <Scissors className="w-4 h-4" />
+                  {lances.length ? 'Detectar lances de novo' : 'Detectar lances'}
+                </Button>
+                {detectando && (
+                  <>
+                    <span className="text-sm text-muted">
+                      {progresso?.fase === 'refinando' ? 'Ajustando os cortes' : 'Varrendo o vídeo'} — {pct}%
+                    </span>
+                    <Button variant="ghost" onClick={() => abortRef.current?.abort()}>Cancelar</Button>
+                  </>
+                )}
+                {lance && (
+                  <span className="text-sm text-muted flex items-center gap-1.5">
+                    <Crosshair className="w-4 h-4" />
+                    Lance {lance.ordem} · clique no atleta pra marcar
+                  </span>
+                )}
+              </div>
+              {detectando && (
+                <div className="h-1.5 bg-surface-2 rounded-full mt-2 overflow-hidden">
+                  <div className="h-full bg-brand transition-all" style={{ width: `${pct}%` }} />
+                </div>
+              )}
+            </Card>
+
+            {lances.length > 0 && (
+              <div className="flex gap-1 p-1 rounded-lg bg-surface-2 w-fit">
+                {([['lance', 'Lance selecionado'], ['fechamento', 'Fechamento do jogo']] as const).map(([v, label]) => (
+                  <button
+                    key={v}
+                    onClick={() => setAba(v)}
+                    className={`px-3 py-1.5 text-sm rounded-md transition-colors ${
+                      aba === v ? 'bg-surface text-strong shadow-sm' : 'text-muted hover:text-strong'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {aba === 'lance' && lance && (
+              <LanceEditor
+                lance={lance}
+                canEdit={podeEditar}
+                analisando={analisando}
+                salvo={salvo}
+                onCampo={atualizarLance}
+                onRemoverMarcacao={removerMarcacao}
+                onAnalisar={analisar}
+                onSalvar={salvarLance}
+              />
+            )}
+
+            {aba === 'lance' && !lance && lances.length > 0 && (
+              <Card className="p-4">
+                <p className="text-sm text-muted">Escolha um lance na lista ao lado para ler e marcar o atleta.</p>
+              </Card>
+            )}
+
+            {aba === 'fechamento' && (
+              <Fechamento
+                lances={lances.map(l => ({
+                  ordem: l.ordem,
+                  tipo: l.tipo,
+                  resultado: l.resultado,
+                  notas: l.notas_sugeridas ?? [],
+                  sem_base: l.sem_base ?? [],
+                }))}
+                posicao={analise.posicao}
+                categoria={analise.categoria ?? 'U17'}
+                nomeAtleta={atleta?.nome ?? 'Atleta'}
+              />
+            )}
+          </div>
+
+          <Card className="p-3 sm:p-4 lg:max-h-[calc(100vh-10rem)] lg:overflow-y-auto">
+            <h3 className="font-semibold text-sm mb-1">Lances</h3>
+            <p className="text-xs text-faint mb-3">
+              {lances.length
+                ? `${lances.length} separados por corte. Nenhuma leitura atravessa corte.`
+                : 'Rode a detecção pra separar os lances.'}
+            </p>
+            <div className="space-y-1.5">
+              {lances.map(l => (
+                <button
+                  key={l.id}
+                  onClick={() => irParaLance(l)}
+                  className={`w-full text-left px-3 py-2 rounded-lg border transition-colors ${
+                    l.id === selecionado ? 'border-brand bg-brand/10' : 'border-transparent hover:bg-surface-2'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-medium">#{l.ordem}</span>
+                    <span className="text-xs text-faint">{mmss(l.inicio_s)} – {mmss(l.fim_s)}</span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                    <Badge>{TIPOS.find(t => t.v === l.tipo)?.label}</Badge>
+                    {l.marcacoes.length > 0 && <Badge>{l.marcacoes.length} marca{l.marcacoes.length > 1 ? 's' : ''}</Badge>}
+                    {l.leitura_ia && <Badge>lida</Badge>}
+                  </div>
+                </button>
+              ))}
+            </div>
+          </Card>
+        </div>
+      )}
+
+      <Modal
+        isOpen={confirmarRedeteccao}
+        onClose={() => setConfirmarRedeteccao(false)}
+        title="Detectar os lances de novo?"
+        size="sm"
+      >
+        <p className="text-sm text-muted">
+          Isso <strong>apaga os {lances.length} lances atuais</strong> e tudo que está neles
+          {lidos > 0 && <> — incluindo <strong>{lidos} {lidos === 1 ? 'leitura já paga' : 'leituras já pagas'}</strong> da IA</>}
+          {comRelato > 0 && <> e <strong>{comRelato} {comRelato === 1 ? 'anotação sua' : 'anotações suas'}</strong></>}
+          . Não dá pra desfazer.
+        </p>
+        <div className="flex justify-end gap-2 mt-4">
+          <Button variant="ghost" onClick={() => setConfirmarRedeteccao(false)}>Cancelar</Button>
+          <Button
+            variant="danger"
+            onClick={() => { setConfirmarRedeteccao(false); void detectar() }}
+          >
+            Apagar e detectar
+          </Button>
+        </div>
+      </Modal>
+    </div>
+  )
+}
+
+function LanceEditor({
+  lance, canEdit, analisando, salvo, onCampo, onRemoverMarcacao, onAnalisar, onSalvar,
+}: {
+  lance: Lance
+  canEdit: boolean
+  analisando: boolean
+  salvo: string | null
+  onCampo: (c: Partial<Lance>) => void
+  onRemoverMarcacao: (i: number) => void
+  onAnalisar: () => void
+  onSalvar: () => void
+}) {
+  return (
+    <Card className="p-3 sm:p-4 space-y-4">
+      <div className="flex flex-wrap items-end gap-3">
+        <Select
+          label="Tipo do lance"
+          value={lance.tipo}
+          onChange={e => onCampo({ tipo: e.target.value as Lance['tipo'] })}
+          disabled={!canEdit}
+        >
+          {TIPOS.map(t => <option key={t.v} value={t.v}>{t.label}</option>)}
+        </Select>
+        <Select
+          label="Resultado"
+          value={lance.resultado ?? ''}
+          onChange={e => onCampo({ resultado: (e.target.value || null) as Lance['resultado'] })}
+          disabled={!canEdit}
+        >
+          <option value="">—</option>
+          <option value="positivo">Positivo</option>
+          <option value="neutro">Neutro</option>
+          <option value="negativo">Negativo</option>
+        </Select>
+      </div>
+      <p className="text-xs text-faint -mt-2">
+        Pênalti e bola parada ficam em linhas separadas na soma final. Sem isso, um gol de 11m infla a nota
+        de Finalização junto com os de bola rolando.
+      </p>
+
+      <div>
+        <h4 className="text-sm font-semibold mb-1.5">Onde está o atleta</h4>
+        {lance.marcacoes.length === 0 ? (
+          <p className="text-xs text-muted">
+            Pause no momento certo e clique em cima dele no vídeo. Duas ou três marcas ao longo do lance
+            bastam — é o que impede a leitura de trocar o atleta por um companheiro no aglomerado.
+          </p>
+        ) : (
+          <div className="flex flex-wrap gap-1.5">
+            {lance.marcacoes.map((m, i) => (
+              <span key={i} className="inline-flex items-center gap-1.5 text-xs px-2 py-1 rounded-md bg-surface-2">
+                {mmss(m.t)}
+                {canEdit && (
+                  <button onClick={() => onRemoverMarcacao(i)} aria-label={`Remover marca em ${mmss(m.t)}`}>
+                    <Trash2 className="w-3 h-3 text-faint hover:text-red-500" />
+                  </button>
+                )}
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <Button onClick={onAnalisar} disabled={analisando || !canEdit}>
+          <Sparkles className="w-4 h-4" />
+          {analisando ? 'Lendo o lance…' : lance.leitura_ia ? 'Ler de novo' : 'Ler com IA'}
+        </Button>
+        <Button variant="ghost" onClick={onSalvar} disabled={!canEdit}>
+          <Save className="w-4 h-4" /> Salvar
+        </Button>
+        {salvo && <span className="text-xs text-green-500">{salvo}</span>}
+      </div>
+
+      {lance.leitura_ia && (
+        <div className="rounded-lg bg-surface-2 p-3">
+          <h4 className="text-sm font-semibold mb-1.5">Leitura da IA</h4>
+          <p className="text-sm whitespace-pre-wrap">{lance.leitura_ia}</p>
+        </div>
+      )}
+
+      {lance.notas_sugeridas?.length > 0 && (
+        <div>
+          <h4 className="text-sm font-semibold mb-1.5">Nota sugerida</h4>
+          <div className="space-y-1.5">
+            {lance.notas_sugeridas.map((n, i) => (
+              <div key={i} className="text-sm flex flex-col sm:flex-row sm:items-baseline gap-1 sm:gap-2">
+                <span className="font-medium shrink-0">{rotuloDim(n.dim)} {n.nota.toFixed(1)}</span>
+                <Badge>{n.confianca}</Badge>
+                <span className="text-muted">{n.justificativa}</span>
+              </div>
+            ))}
+          </div>
+          <p className="text-xs text-faint mt-2">
+            Um lance é uma ocorrência, não uma frequência. A nota do jogo só fecha depois de contar em quantas
+            situações parecidas ele fez o mesmo — incluindo as que deram errado.
+          </p>
+        </div>
+      )}
+
+      {lance.sem_base?.length > 0 && (
+        <div>
+          <h4 className="text-sm font-semibold mb-1.5">Sem base para avaliar</h4>
+          <ul className="text-sm text-muted space-y-1">
+            {lance.sem_base.map((s, i) => (
+              <li key={i}>• <strong>{rotuloDim(s.dim)}</strong> — {s.motivo}</li>
+            ))}
+          </ul>
+          <p className="text-xs text-faint mt-2">
+            Campo vazio por falta de imagem é informação, não falha. É aqui que entra o que só você viu.
+          </p>
+        </div>
+      )}
+
+      <Textarea
+        label="O que só você viu"
+        placeholder="Ex.: dominou com a direita e bateu de esquerda, que não é o pé dominante."
+        rows={3}
+        value={lance.leitura_analista ?? ''}
+        onChange={e => onCampo({ leitura_analista: e.target.value })}
+        disabled={!canEdit}
+      />
+      <p className="text-xs text-faint -mt-2">
+        Na câmera de linha lateral o atleta tem umas 30 linhas de pixel: qual pé tocou, número da camisa e
+        qualidade do toque não existem na imagem. Isso aqui vale mais que a leitura da IA — e quando você
+        pedir a leitura de novo, ela entra com precedência.
+      </p>
+    </Card>
+  )
+}
+
+function montarTextoLeitura(l: LeituraLance): string {
+  const partes = [l.descricao.trim()]
+  if (l.perguntas.length) {
+    partes.push('\nPerguntas pra você:\n' + l.perguntas.map(p => `• ${p}`).join('\n'))
+  }
+  return partes.join('\n')
+}

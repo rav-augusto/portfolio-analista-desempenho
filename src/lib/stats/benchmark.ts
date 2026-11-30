@@ -7,7 +7,7 @@ export type DimKey =
   | 'penetracao' | 'cobertura_ofensiva' | 'espaco_com_bola' | 'espaco_sem_bola' | 'mobilidade' | 'unidade_ofensiva'
   | 'contencao' | 'cobertura_defensiva' | 'equilibrio_recuperacao' | 'equilibrio_defensivo' | 'concentracao_def' | 'unidade_defensiva'
 
-type Grupo = 'CBF' | 'OFE' | 'DEF'
+export type Grupo = 'CBF' | 'OFE' | 'DEF'
 export const DIMS_20: { key: DimKey; label: string; short: string; grupo: Grupo }[] = [
   { key: 'forca', label: 'Força', short: 'FOR', grupo: 'CBF' },
   { key: 'velocidade', label: 'Velocidade', short: 'VEL', grupo: 'CBF' },
