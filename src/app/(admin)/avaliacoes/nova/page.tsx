@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { useUser } from '@/hooks/useUser'
 import { ArrowLeft, Save, Loader2, HelpCircle, X, TrendingUp, MessageSquare } from 'lucide-react'
+import { EscalaDescritor } from '@/components/avaliacao/EscalaDescritor'
 import Link from 'next/link'
 import {
   Chart as ChartJS,
@@ -121,7 +122,7 @@ export default function NovaAvaliacaoPage() {
   const [dataAvaliacao, setDataAvaliacao] = useState(new Date().toISOString().split('T')[0])
   const [tipo, setTipo] = useState('jogo')
   const [activeTab, setActiveTab] = useState('cbf')
-  const [helpModal, setHelpModal] = useState<{ open: boolean; title: string; desc: string; diagram?: React.ComponentType } | null>(null)
+  const [helpModal, setHelpModal] = useState<{ open: boolean; title: string; desc: string; diagram?: React.ComponentType; dimKey: string; setValue: (key: string, val: string) => void; valor: string } | null>(null)
   const [obsModal, setObsModal] = useState<{ open: boolean; key: string; label: string; type: 'cbf' | 'ofensivo' | 'defensivo'; value: string } | null>(null)
 
   // Notas CBF
@@ -478,8 +479,15 @@ export default function NovaAvaliacaoPage() {
   // URL de volta baseada no parâmetro de atleta
   const backUrl = searchParams.get('atleta') ? `/avaliacoes/atleta/${searchParams.get('atleta')}` : '/avaliacoes'
 
-  const openHelp = (title: string, desc: string, diagram?: React.ComponentType) => {
-    setHelpModal({ open: true, title, desc, diagram })
+  const openHelp = (
+    title: string,
+    desc: string,
+    diagram: React.ComponentType | undefined,
+    dimKey: string,
+    setValue: (key: string, val: string) => void,
+    valor: string
+  ) => {
+    setHelpModal({ open: true, title, desc, diagram, dimKey, setValue, valor })
   }
 
   const getScoreColor = (score: number) => {
@@ -498,7 +506,10 @@ export default function NovaAvaliacaoPage() {
   ) => {
     const numValue = parseFloat(value)
     const hasObs = obs && obs.trim().length > 0
-    const showHelp = dim.diagram || dim.hasHelp
+    // Antes so' aparecia onde havia diagrama. Agora o botao tambem abre a
+    // regua de notas, que existe para as 20 dimensoes — e e' justamente
+    // onde nao ha' diagrama que o analista mais precisa dela.
+    const showHelp = true
     const cor = getScoreColor(numValue)
     const floor = Math.floor(numValue)
     const temHalf = numValue - floor === 0.5
@@ -512,7 +523,7 @@ export default function NovaAvaliacaoPage() {
             {showHelp && (
               <button
                 type="button"
-                onClick={() => openHelp(dim.label, dim.desc, dim.diagram)}
+                onClick={() => openHelp(dim.label, dim.desc, dim.diagram, dim.key, setValue, value)}
                 className="w-6 h-6 flex items-center justify-center rounded-md text-slate-500 hover:text-blue-400 hover:bg-blue-500/10 transition-colors"
                 title="Ver detalhes"
               >
@@ -542,7 +553,15 @@ export default function NovaAvaliacaoPage() {
               />
             ))}
           </div>
-          <span className="text-sm font-black tabular-nums w-5 text-center shrink-0" style={{ color: cor }}>{value}</span>
+          {/* O numero e' a porta direta para a regua: quem quer trocar a
+              nota clica na nota, nao num ponto de interrogacao. */}
+          <button
+            type="button"
+            onClick={() => openHelp(dim.label, dim.desc, dim.diagram, dim.key, setValue, value)}
+            title="Escolher pela régua de notas"
+            className="text-sm font-black tabular-nums w-5 text-center shrink-0 hover:underline"
+            style={{ color: cor, background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}
+          >{value}</button>
           <button
             type="button"
             onClick={() => setValue(dim.key, temHalf ? String(floor) : String(Math.min(5, numValue + 0.5)))}
@@ -1128,16 +1147,24 @@ export default function NovaAvaliacaoPage() {
       {helpModal?.open && (
         <>
           <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0, 0, 0, 0.7)', zIndex: 999998 }} onClick={() => setHelpModal(null)} />
-          <div style={{ position: 'fixed', top: '50%', left: '50%', transform: 'translate(-50%, -50%)', zIndex: 999999, width: '300px', maxWidth: '90vw', backgroundColor: '#1e293b', borderRadius: '12px', border: '1px solid #475569', boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5)', overflow: 'hidden' }}>
-            <div style={{ backgroundColor: '#0f172a', padding: '12px 16px', borderBottom: '1px solid #334155', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <div style={{ position: 'fixed', top: '50%', left: '50%', transform: 'translate(-50%, -50%)', zIndex: 999999, width: '440px', maxWidth: '94vw', maxHeight: '88vh', display: 'flex', flexDirection: 'column', backgroundColor: '#1e293b', borderRadius: '12px', border: '1px solid #475569', boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5)', overflow: 'hidden' }}>
+            <div style={{ backgroundColor: '#0f172a', padding: '12px 16px', borderBottom: '1px solid #334155', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexShrink: 0 }}>
               <h3 style={{ fontSize: '14px', fontWeight: 'bold', color: '#f59e0b', margin: 0 }}>{helpModal.title}</h3>
               <button type="button" onClick={() => setHelpModal(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '4px' }}>
                 <X className="w-5 h-5 text-slate-400 hover:text-white" />
               </button>
             </div>
-            <div style={{ padding: '16px' }}>
+            <div style={{ padding: '16px', overflowY: 'auto' }}>
               {helpModal.diagram && <div style={{ marginBottom: '12px', borderRadius: '8px', overflow: 'hidden', border: '1px solid #475569' }}><helpModal.diagram /></div>}
-              <p style={{ color: '#e2e8f0', fontSize: '12px', lineHeight: '1.5', margin: 0 }}>{helpModal.desc}</p>
+              <p style={{ color: '#e2e8f0', fontSize: '12px', lineHeight: '1.5', margin: '0 0 14px' }}>{helpModal.desc}</p>
+              <EscalaDescritor
+                dimKey={helpModal.dimKey}
+                valor={helpModal.valor}
+                onEscolher={n => {
+                  helpModal.setValue(helpModal.dimKey, String(n))
+                  setHelpModal(null)
+                }}
+              />
             </div>
           </div>
         </>
