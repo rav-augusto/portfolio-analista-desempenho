@@ -15,6 +15,7 @@ import type { NotaSugerida, TipoLance } from './ia-video'
 
 export type LanceAgregavel = {
   ordem: number
+  decisao?: 'boa' | 'razoavel' | 'ruim' | 'sem_decisao' | null
   tipo: TipoLance | 'indefinido'
   resultado: 'positivo' | 'neutro' | 'negativo' | null
   notas: NotaSugerida[]
@@ -248,6 +249,65 @@ function montarAlertas(
   }
 
   return a
+}
+
+export type ResumoDecisao = {
+  comEscolha: number
+  boas: number
+  razoaveis: number
+  ruins: number
+  semEscolha: number
+  /** (boas + meia razoavel) / comEscolha. Razoavel conta meio porque o
+   *  descritor 3 fala em "algumas boas jogadas, alguns erros" — tratar
+   *  razoavel como acerto inteiro empurraria todo mundo para 4. */
+  indice: number
+  /** Nivel sugerido de Inteligencia (1-5), ou null sem amostra. */
+  nivel: number | null
+  nota: string
+}
+
+/** Abaixo disso nao e' frequencia, e os descritores falam em frequencia. */
+export const MIN_DECISOES = 6
+
+/**
+ * Converte a contagem de decisoes no nivel do descritor de Inteligencia.
+ *
+ * Os cortes abaixo sao PROPOSTA minha, nao da regua da CBF: o guia
+ * descreve em palavras ("as vezes erra", "na maioria das vezes acerta")
+ * e nunca em porcentagem. Traduzi para numero porque sem isso nao da'
+ * para contar — mas quem decide se 60% e' "na maioria das vezes" e' o
+ * analista, e por isso a tela mostra a contagem crua ao lado do nivel.
+ */
+export function resumirDecisoes(lances: LanceAgregavel[]): ResumoDecisao {
+  const classificados = lances.filter(l => l.decisao)
+  const semEscolha = classificados.filter(l => l.decisao === 'sem_decisao').length
+  const boas = classificados.filter(l => l.decisao === 'boa').length
+  const razoaveis = classificados.filter(l => l.decisao === 'razoavel').length
+  const ruins = classificados.filter(l => l.decisao === 'ruim').length
+  const comEscolha = boas + razoaveis + ruins
+
+  const indice = comEscolha ? (boas + razoaveis * 0.5) / comEscolha : 0
+
+  let nivel: number | null = null
+  let nota: string
+  if (comEscolha === 0) {
+    nota = 'Nenhuma decisão classificada ainda. Desenhe a escolha nos lances que tinham opção.'
+  } else if (comEscolha < MIN_DECISOES) {
+    nota = `${comEscolha} ${comEscolha === 1 ? 'decisão classificada' : 'decisões classificadas'} — ` +
+      `abaixo de ${MIN_DECISOES} ainda é indício, não frequência.`
+  } else {
+    nivel = indice < 0.35 ? 2 : indice < 0.55 ? 3 : indice < 0.8 ? 4 : 5
+    const frase: Record<number, string> = {
+      2: 'decisões ruins frequentes',
+      3: 'às vezes erra a leitura',
+      4: 'boas decisões na maioria das vezes',
+      5: 'quase sempre decide certo',
+    }
+    nota = `${Math.round(indice * 100)}% de aproveitamento em ${comEscolha} escolhas — ` +
+      `cai no descritor ${nivel} de Inteligência: "${frase[nivel]}".`
+  }
+
+  return { comEscolha, boas, razoaveis, ruins, semEscolha, indice, nivel, nota }
 }
 
 export const rotuloTipo = (t: string) => ROTULO_TIPO[t] ?? t

@@ -2,10 +2,23 @@
 // e Prancheta Tatica (campo em branco). Coordenadas de formas sao sempre
 // percentuais (0-100) do tamanho do canvas, pra funcionar em qualquer resolucao.
 
+/**
+ * Camada da forma na analise de decisao.
+ *
+ * 'feito' e' o que o atleta fez; 'alternativa' e' o que daria pra fazer.
+ * A distincao e' visual (traco cheio x tracejado) e nao depende da cor,
+ * porque a cor o analista escolhe livre — se a diferenca dependesse dela,
+ * um desenho todo vermelho perderia o sentido. Ausente = 'feito', pra
+ * nao quebrar os desenhos ja' salvos em Anotacoes e Prancheta.
+ */
+export type Camada = 'feito' | 'alternativa'
+
+type Base = { camada?: Camada }
+
 export type Forma =
-  | { tipo: 'seta' | 'linha' | 'corrida' | 'conducao' | 'circulo' | 'area'; x1: number; y1: number; x2: number; y2: number; cor: string }
-  | { tipo: 'texto'; x1: number; y1: number; texto: string; cor: string }
-  | { tipo: 'ficha'; x1: number; y1: number; numero: number; cor: string }
+  | (Base & { tipo: 'seta' | 'linha' | 'corrida' | 'conducao' | 'circulo' | 'area'; x1: number; y1: number; x2: number; y2: number; cor: string })
+  | (Base & { tipo: 'texto'; x1: number; y1: number; texto: string; cor: string })
+  | (Base & { tipo: 'ficha'; x1: number; y1: number; numero: number; cor: string })
 
 export type FerramentaDesenho = 'seta' | 'conducao' | 'corrida' | 'linha' | 'circulo' | 'area' | 'texto' | 'ficha'
 
@@ -46,10 +59,15 @@ function desenharLinhaOndulada(ctx: CanvasRenderingContext2D, x1: number, y1: nu
 export function desenharForma(ctx: CanvasRenderingContext2D, f: Forma, w: number, h: number) {
   const x1 = (f.x1 / 100) * w
   const y1 = (f.y1 / 100) * h
+  // A alternativa e' o que NAO aconteceu, entao o traco e' aberto. Vale
+  // para toda forma, inclusive circulo e area — e' o que deixa claro,
+  // sem legenda, que aquele companheiro estava livre mas nao recebeu.
+  const alt = f.camada === 'alternativa'
+  const tracoAlt = [Math.max(9, w * 0.014), Math.max(7, w * 0.011)]
   ctx.lineWidth = Math.max(3, w * 0.005)
   ctx.lineCap = 'round'
   ctx.lineJoin = 'round'
-  ctx.setLineDash([])
+  ctx.setLineDash(alt ? tracoAlt : [])
   ctx.strokeStyle = f.cor
   ctx.fillStyle = f.cor
 

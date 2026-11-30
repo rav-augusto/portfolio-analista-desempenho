@@ -2,7 +2,10 @@
 
 import { useMemo, useState } from 'react'
 import { Card, Badge, Button } from '@/components/app'
-import { agregar, resumoEmTexto, rotuloTipo, plural, MIN_SUFICIENTE, type LanceAgregavel } from '@/lib/stats/agregacao'
+import {
+  agregar, resumirDecisoes, resumoEmTexto, rotuloTipo, plural, MIN_SUFICIENTE,
+  type LanceAgregavel,
+} from '@/lib/stats/agregacao'
 import { AlertTriangle, Copy, Check, Scale } from 'lucide-react'
 
 export function Fechamento({
@@ -15,6 +18,7 @@ export function Fechamento({
 }) {
   const [copiado, setCopiado] = useState(false)
   const ag = useMemo(() => agregar(lances, posicao, categoria), [lances, posicao, categoria])
+  const dec = useMemo(() => resumirDecisoes(lances), [lances])
 
   const copiar = async () => {
     try {
@@ -68,6 +72,25 @@ export function Fechamento({
           ))}
         </div>
       )}
+
+      <div>
+        <h4 className="text-sm font-semibold mb-1.5">Decisão</h4>
+        <div className="flex flex-wrap gap-1.5 mb-2">
+          <Badge variant="positive">{dec.boas} boas</Badge>
+          <Badge variant="caution">{dec.razoaveis} razoáveis</Badge>
+          <Badge variant="negative">{dec.ruins} ruins</Badge>
+          {dec.semEscolha > 0 && <Badge>{dec.semEscolha} sem escolha a fazer</Badge>}
+          {dec.nivel && <Badge variant="brand">Inteligência ≈ {dec.nivel}</Badge>}
+        </div>
+        <p className="text-sm text-muted">{dec.nota}</p>
+        {dec.nivel !== null && (
+          <p className="text-xs text-faint mt-1.5">
+            O corte entre os níveis é proposta minha, não da régua da CBF — o guia descreve em palavras
+            (&quot;às vezes erra&quot;, &quot;na maioria acerta&quot;) e nunca em porcentagem. Olhe a contagem crua
+            acima e decida se concorda.
+          </p>
+        )}
+      </div>
 
       {ag.lidos === 0 ? (
         <p className="text-sm text-muted">

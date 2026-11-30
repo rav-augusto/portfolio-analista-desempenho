@@ -7,7 +7,7 @@ import { useUser } from '@/hooks/useUser'
 import { obterBenchmark } from '@/lib/stats/benchmark'
 import { DIMS_20 } from '@/lib/stats/benchmark'
 import {
-  detectarCortes, segmentar, extrairQuadroComMarca, extrairRecorte, montarFolhaDoLance,
+  detectarCortes, segmentar, extrairQuadro, extrairQuadroComMarca, extrairRecorte, montarFolhaDoLance,
   type ProgressoCortes,
 } from '@/lib/video/cortes'
 import {
@@ -15,11 +15,13 @@ import {
   type LeituraLance, type TipoLance, type ChaveModelo, type UsoLeitura,
 } from '@/lib/stats/ia-video'
 import { Fechamento } from '@/components/analise-video/Fechamento'
+import { DecisaoEditor, type Decisao } from '@/components/analise-video/DecisaoEditor'
+import type { Forma } from '@/lib/desenho'
 import {
   PageHeader, Card, Button, Select, Textarea, Spinner, Badge, Modal,
 } from '@/components/app'
 import {
-  FileVideo, Scissors, Sparkles, Crosshair, Save, AlertTriangle, Trash2, ChevronLeft, Download,
+  FileVideo, Scissors, Sparkles, Crosshair, Save, AlertTriangle, Trash2, ChevronLeft, Download, PencilRuler,
 } from 'lucide-react'
 
 type Marcacao = { t: number; x: number; y: number }
@@ -36,6 +38,8 @@ type Lance = {
   leitura_analista: string | null
   notas_sugeridas: LeituraLance['notas']
   sem_base: LeituraLance['sem_base']
+  decisao: Decisao | null
+  desenho: { t: number; formas: Forma[] } | null
 }
 
 type Analise = {
@@ -88,6 +92,7 @@ export default function EditorAnaliseVideo() {
   const [confirmarRedeteccao, setConfirmarRedeteccao] = useState(false)
   const [analisando, setAnalisando] = useState(false)
   const [baixando, setBaixando] = useState(false)
+  const [quadroDecisao, setQuadroDecisao] = useState<string | null>(null)
   const [modelo, setModelo] = useState<ChaveModelo>("opus")
   // Custo real reportado pela API, nao estimativa: com ~450 leituras no
   // ano o analista precisa ver o numero antes de decidir a escala.
@@ -130,7 +135,7 @@ export default function EditorAnaliseVideo() {
         .single(),
       supabase
         .from('lances_video')
-        .select('id, ordem, inicio_s, fim_s, tipo, resultado, marcacoes, leitura_ia, leitura_analista, notas_sugeridas, sem_base')
+        .select('id, ordem, inicio_s, fim_s, tipo, resultado, marcacoes, leitura_ia, leitura_analista, notas_sugeridas, sem_base, decisao, desenho')
         .eq('analise_id', id)
         .order('ordem'),
     ])
@@ -198,7 +203,7 @@ export default function EditorAnaliseVideo() {
           inicio_s: Number(s.inicio.toFixed(2)),
           fim_s: Number(s.fim.toFixed(2)),
         })))
-        .select('id, ordem, inicio_s, fim_s, tipo, resultado, marcacoes, leitura_ia, leitura_analista, notas_sugeridas, sem_base')
+        .select('id, ordem, inicio_s, fim_s, tipo, resultado, marcacoes, leitura_ia, leitura_analista, notas_sugeridas, sem_base, decisao, desenho')
       if (error) throw new Error(error.message)
       setLances((data ?? []) as unknown as Lance[])
       setSelecionado(null)
@@ -227,6 +232,9 @@ export default function EditorAnaliseVideo() {
   const irParaLance = (l: Lance) => {
     setSelecionado(l.id)
     setAba('lance')
+    // O quadro e' de um lance so'; manter aberto mostraria o desenho
+    // deste em cima da imagem do anterior.
+    setQuadroDecisao(null)
     const v = videoRef.current
     if (v) { v.pause(); v.currentTime = l.inicio_s + 0.05 }
   }
@@ -273,10 +281,35 @@ export default function EditorAnaliseVideo() {
       resultado: lance.resultado,
       marcacoes: lance.marcacoes,
       leitura_analista: lance.leitura_analista,
+      decisao: lance.decisao,
+      desenho: lance.desenho,
     }).eq('id', lance.id)
     setSalvo(error ? null : 'Lance salvo.')
     if (error) setErro(error.message)
     else setTimeout(() => setSalvo(null), 2500)
+  }
+
+  /**
+   * Abre o quadro para desenhar a decisao. Usa o instante ja' salvo no
+   * desenho, se houver — senao o analista reabriria o lance e veria o
+   * traco em cima de outro momento do jogo.
+   */
+  const abrirDecisao = async () => {
+    const v = videoRef.current
+    if (!v || !lance) return
+    setErro(null)
+    const t = lance.desenho?.t ?? lance.marcacoes[0]?.t ?? v.currentTime
+    const eraPausado = v.paused
+    v.pause()
+    try {
+      const q = await extrairQuadro(v, t, { larguraMax: 1280 })
+      setQuadroDecisao(q.dataUrl)
+      if (!lance.desenho) atualizarLance({ desenho: { t: Number(t.toFixed(2)), formas: [] } })
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : 'Falha ao abrir o quadro.')
+    } finally {
+      if (!eraPausado) void v.play()
+    }
   }
 
   /** Baixa os quadros do lance numa folha so'. Nao chama a IA, nao custa. */
@@ -601,6 +634,44 @@ export default function EditorAnaliseVideo() {
               />
             )}
 
+            {aba === 'lance' && lance && (
+              <Card className="p-3 sm:p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                  <div>
+                    <h3 className="font-semibold text-sm">Decisão do lance</h3>
+                    <p className="text-xs text-faint mt-0.5">
+                      O que ele fez e o que daria pra fazer, no mesmo quadro.
+                    </p>
+                  </div>
+                  {podeEditar && (
+                    <Button variant="ghost" onClick={abrirDecisao}>
+                      <PencilRuler className="w-4 h-4" />
+                      {quadroDecisao ? 'Trocar o quadro' : lance.desenho?.formas.length ? 'Abrir desenho' : 'Desenhar'}
+                    </Button>
+                  )}
+                </div>
+
+                {quadroDecisao ? (
+                  <DecisaoEditor
+                    quadro={quadroDecisao}
+                    formas={lance.desenho?.formas ?? []}
+                    onFormas={f => atualizarLance({
+                      desenho: { t: lance.desenho?.t ?? lance.inicio_s, formas: f },
+                    })}
+                    decisao={lance.decisao}
+                    onDecisao={d => atualizarLance({ decisao: d })}
+                    somenteLeitura={!podeEditar}
+                  />
+                ) : (
+                  <p className="text-sm text-muted">
+                    Pause no instante da escolha e clique em <strong>Desenhar</strong>. O quadro vem do vídeo pelo
+                    tempo — nada é enviado nem guardado como imagem, só as formas e o instante.
+                    {lance.desenho?.formas.length ? ` Já há ${lance.desenho.formas.length} formas salvas neste lance.` : ''}
+                  </p>
+                )}
+              </Card>
+            )}
+
             {aba === 'lance' && !lance && lances.length > 0 && (
               <Card className="p-4">
                 <p className="text-sm text-muted">Escolha um lance na lista ao lado para ler e marcar o atleta.</p>
@@ -613,6 +684,7 @@ export default function EditorAnaliseVideo() {
                   ordem: l.ordem,
                   tipo: l.tipo,
                   resultado: l.resultado,
+                  decisao: l.decisao,
                   notas: l.notas_sugeridas ?? [],
                   sem_base: l.sem_base ?? [],
                 }))}
