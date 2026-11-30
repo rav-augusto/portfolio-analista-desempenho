@@ -879,7 +879,9 @@ export default function PortalDashboardPage() {
       const resp = await fetch('/api/analise-ia', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        // publico:'portal' troca o parecer tecnico (com nota por dimensao) pelo
+        // texto escrito para o atleta e a familia.
+        body: JSON.stringify({ ...payload, publico: 'portal' }),
       })
       const data = await resp.json()
       if (!resp.ok) setErroIA(data?.error || 'Falha ao gerar análise.')
