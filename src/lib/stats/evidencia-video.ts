@@ -15,6 +15,17 @@ export type EvidenciaVideo = {
   totalLances: number
   /** Texto curto por chave de dimensao, pronto para exibir. */
   porDimensao: Record<string, string>
+  /**
+   * Notas prontas para preencher a ficha.
+   *
+   * Entram as dimensoes que o ANALISTA pontuou em algum lance (mesmo que
+   * uma vez: e' julgamento dele, nao inferencia) e as que a IA cobriu com
+   * amostra suficiente. Fica de fora o que so' a IA viu uma ou duas vezes
+   * — isso e' indicio, e preencher indicio como nota e' o erro que esta
+   * tela inteira existe para evitar.
+   */
+  notasParaFicha: Record<string, number>
+  quantasDoAnalista: number
 }
 
 const n1 = (v: number) => v.toFixed(1).replace('.', ',')
@@ -57,10 +68,22 @@ export async function buscarEvidenciaVideo(
   const ag = agregar(lista, a.posicao ?? null, a.categoria ?? 'U17')
   const dec = resumirDecisoes(lista)
   const porDimensao: Record<string, string> = {}
+  const notasParaFicha: Record<string, number> = {}
+  let quantasDoAnalista = 0
 
   for (const d of ag.dimensoes) {
+    if (d.doAnalista > 0 || d.suficiencia === 'suficiente') {
+      // Meio ponto e' o passo da ficha; arredondar para 0,1 criaria notas
+      // que o proprio formulario nao consegue representar.
+      notasParaFicha[d.dim] = Math.round(d.nota * 2) / 2
+      if (d.doAnalista > 0) quantasDoAnalista++
+    }
+
     const partes: string[] = []
     if (d.ocorrencias > 0) {
+      if (d.doAnalista > 0) {
+        partes.push(`${d.doAnalista} ${d.doAnalista === 1 ? 'nota sua' : 'notas suas'} nos lances`)
+      }
       partes.push(
         `${d.ocorrencias} ${d.ocorrencias === 1 ? 'ocorrência' : 'ocorrências'} na leitura do vídeo, ` +
         `média ${n1(d.nota)}` + (d.min !== d.max ? ` (de ${n1(d.min)} a ${n1(d.max)})` : '')
@@ -94,5 +117,7 @@ export async function buscarEvidenciaVideo(
     dataJogo: a.data_jogo,
     totalLances: lista.length,
     porDimensao,
+    notasParaFicha,
+    quantasDoAnalista,
   }
 }

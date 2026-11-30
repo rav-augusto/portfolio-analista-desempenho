@@ -13,9 +13,13 @@
 import { DIMS_20, obterBenchmark, type DimKey, type Grupo, type StatusBench } from './benchmark'
 import type { NotaSugerida, TipoLance } from './ia-video'
 
+export type NotaAnalista = { dim: string; nota: number }
+
 export type LanceAgregavel = {
   ordem: number
   decisao?: 'boa' | 'razoavel' | 'ruim' | 'sem_decisao' | null
+  /** Nota que o analista deu neste lance. Vence a da IA na mesma dimensao. */
+  notas_analista?: NotaAnalista[]
   tipo: TipoLance | 'indefinido'
   resultado: 'positivo' | 'neutro' | 'negativo' | null
   notas: NotaSugerida[]
@@ -48,6 +52,8 @@ export type ResumoDimensao = {
   unilateral: boolean
   semBase: number
   motivosSemBase: string[]
+  /** Quantas das ocorrencias vieram de nota sua, nao da IA. */
+  doAnalista: number
 }
 
 export type Agregado = {
@@ -123,12 +129,21 @@ export function agregar(
     let neutros = 0
     let negativos = 0
 
+    let doAnalista = 0
+
     for (const l of naConta) {
-      for (const n of l.notas) {
-        if (n.dim !== d.key) continue
-        const nota = Number(n.nota)
-        if (!isFinite(nota)) continue
-        const peso = PESO[n.confianca] ?? 0.3
+      // A nota do analista naquele lance SUBSTITUI a da IA na mesma
+      // dimensao — ele viu o jogo, o modelo viu 30 pixels. Nao e' media
+      // das duas: media faria a leitura do modelo puxar a dele.
+      const dele = (l.notas_analista ?? []).filter(n => n.dim === d.key && Number.isFinite(Number(n.nota)))
+      const fontes = dele.length
+        ? dele.map(n => ({ nota: Number(n.nota), peso: 1 }))
+        : l.notas
+            .filter(n => n.dim === d.key && isFinite(Number(n.nota)))
+            .map(n => ({ nota: Number(n.nota), peso: PESO[n.confianca] ?? 0.3 }))
+      if (dele.length) doAnalista += dele.length
+
+      for (const { nota, peso } of fontes) {
         somaPeso += peso
         somaNota += nota * peso
         min = Math.min(min, nota)
@@ -170,6 +185,7 @@ export function agregar(
       // So' faz sentido falar em viés quando ha' o que enviesar: com uma
       // ocorrencia so', "todas positivas" nao diz nada.
       unilateral: ocorrencias >= 2 && negativos === 0,
+      doAnalista,
       semBase: semBaseItens.length,
       motivosSemBase: [...new Set(semBaseItens.map(s => s.motivo))].slice(0, 3),
     })

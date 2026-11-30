@@ -5,6 +5,7 @@ import { useRouter, useParams } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { ArrowLeft, Save, Loader2, HelpCircle, X, TrendingUp, MessageSquare } from 'lucide-react'
 import { EscalaDescritor } from '@/components/avaliacao/EscalaDescritor'
+import { DIMS_20 } from '@/lib/stats/benchmark'
 import { buscarEvidenciaVideo, type EvidenciaVideo } from '@/lib/stats/evidencia-video'
 import Link from 'next/link'
 import {
@@ -586,6 +587,29 @@ export default function EditarAvaliacaoPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [atletaId, dataAvaliacao])
 
+
+  /**
+   * Preenche a ficha com o que foi contado no video.
+   *
+   * Preenche, nao salva: o analista confere antes. E so' entram as
+   * dimensoes com base — nota sua em algum lance, ou leitura da IA com
+   * amostra suficiente. Indicio fica de fora de proposito.
+   */
+  const preencherComVideo = () => {
+    if (!evidencia) return
+    const doGrupo = (g: 'CBF' | 'OFE' | 'DEF') => {
+      const out: Record<string, string> = {}
+      for (const d of DIMS_20.filter(x => x.grupo === g)) {
+        const v = evidencia.notasParaFicha[d.key]
+        if (v != null) out[d.key] = String(v)
+      }
+      return out
+    }
+    setNotas(p => ({ ...p, ...doGrupo('CBF') }))
+    setNotasOfensivos(p => ({ ...p, ...doGrupo('OFE') }))
+    setNotasDefensivos(p => ({ ...p, ...doGrupo('DEF') }))
+  }
+
   const openHelp = (
     title: string,
     desc: string,
@@ -1112,6 +1136,15 @@ export default function EditarAvaliacaoPage() {
                       ? evidencia.titulo + ' · ' + evidencia.totalLances + ' lances · a contagem aparece dentro da régua de cada dimensão'
                       : 'A régua de notas funciona igual; só não terá a contagem ao lado.'}
                   </span>
+                  {evidencia && Object.keys(evidencia.notasParaFicha).length > 0 && (
+                    <button
+                      type="button"
+                      onClick={preencherComVideo}
+                      style={{ marginLeft: 10, padding: '3px 10px', borderRadius: 6, fontSize: 11, fontWeight: 700, backgroundColor: '#f59e0b', color: '#0f172a', border: 'none', cursor: 'pointer' }}
+                    >
+                      Preencher {Object.keys(evidencia.notasParaFicha).length} notas
+                    </button>
+                  )}
                 </div>
               )}
               <div className="grid gap-3 items-start" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))' }}>

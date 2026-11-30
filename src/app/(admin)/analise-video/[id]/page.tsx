@@ -16,6 +16,8 @@ import {
 } from '@/lib/stats/ia-video'
 import { Fechamento } from '@/components/analise-video/Fechamento'
 import { DecisaoEditor, type Decisao } from '@/components/analise-video/DecisaoEditor'
+import { NotasDoLance, PainelAoVivo, type NotaAnalista } from '@/components/analise-video/NotasDoLance'
+import { agregar } from '@/lib/stats/agregacao'
 import type { Forma } from '@/lib/desenho'
 import {
   PageHeader, Card, Button, Select, Textarea, Spinner, Badge, Modal,
@@ -40,6 +42,7 @@ type Lance = {
   sem_base: LeituraLance['sem_base']
   decisao: Decisao | null
   desenho: { t: number; formas: Forma[] } | null
+  notas_analista: NotaAnalista[]
 }
 
 type Analise = {
@@ -110,6 +113,23 @@ export default function EditorAnaliseVideo() {
   // canEdit do useUser e' uma funcao que recebe o dono da linha, nao um
   // booleano. Resolvo uma vez aqui pra nao espalhar a chamada.
   const podeEditar = canEdit(analise?.criado_por)
+  const aoVivo = useMemo(
+    () => agregar(
+      lances.map(l => ({
+        ordem: l.ordem,
+        tipo: l.tipo,
+        resultado: l.resultado,
+        notas: l.notas_sugeridas ?? [],
+        sem_base: l.sem_base ?? [],
+        decisao: l.decisao,
+        notas_analista: l.notas_analista ?? [],
+      })),
+      analise?.posicao ?? null,
+      analise?.categoria ?? 'U17'
+    ).dimensoes.filter(d => d.ocorrencias > 0),
+    [lances, analise]
+  )
+
   const lidos = lances.filter(l => l.leitura_ia).length
   const comRelato = lances.filter(l => l.leitura_analista?.trim()).length
 
@@ -135,7 +155,7 @@ export default function EditorAnaliseVideo() {
         .single(),
       supabase
         .from('lances_video')
-        .select('id, ordem, inicio_s, fim_s, tipo, resultado, marcacoes, leitura_ia, leitura_analista, notas_sugeridas, sem_base, decisao, desenho')
+        .select('id, ordem, inicio_s, fim_s, tipo, resultado, marcacoes, leitura_ia, leitura_analista, notas_sugeridas, sem_base, decisao, desenho, notas_analista')
         .eq('analise_id', id)
         .order('ordem'),
     ])
@@ -203,7 +223,7 @@ export default function EditorAnaliseVideo() {
           inicio_s: Number(s.inicio.toFixed(2)),
           fim_s: Number(s.fim.toFixed(2)),
         })))
-        .select('id, ordem, inicio_s, fim_s, tipo, resultado, marcacoes, leitura_ia, leitura_analista, notas_sugeridas, sem_base, decisao, desenho')
+        .select('id, ordem, inicio_s, fim_s, tipo, resultado, marcacoes, leitura_ia, leitura_analista, notas_sugeridas, sem_base, decisao, desenho, notas_analista')
       if (error) throw new Error(error.message)
       setLances((data ?? []) as unknown as Lance[])
       setSelecionado(null)
@@ -283,6 +303,7 @@ export default function EditorAnaliseVideo() {
       leitura_analista: lance.leitura_analista,
       decisao: lance.decisao,
       desenho: lance.desenho,
+      notas_analista: lance.notas_analista,
     }).eq('id', lance.id)
     setSalvo(error ? null : 'Lance salvo.')
     if (error) setErro(error.message)
@@ -651,6 +672,14 @@ export default function EditorAnaliseVideo() {
                   )}
                 </div>
 
+                <div className="mb-4 pb-4 border-b border-line">
+                  <NotasDoLance
+                    notas={lance.notas_analista ?? []}
+                    onNotas={n => atualizarLance({ notas_analista: n })}
+                    somenteLeitura={!podeEditar}
+                  />
+                </div>
+
                 {quadroDecisao ? (
                   <DecisaoEditor
                     quadro={quadroDecisao}
@@ -685,6 +714,7 @@ export default function EditorAnaliseVideo() {
                   tipo: l.tipo,
                   resultado: l.resultado,
                   decisao: l.decisao,
+                  notas_analista: l.notas_analista ?? [],
                   notas: l.notas_sugeridas ?? [],
                   sem_base: l.sem_base ?? [],
                 }))}
@@ -696,6 +726,14 @@ export default function EditorAnaliseVideo() {
           </div>
 
           <Card className="p-3 sm:p-4 lg:max-h-[calc(100vh-10rem)] lg:overflow-y-auto">
+            {/* Somando ao vivo: o analista ve' a media se formar enquanto
+                pontua, em vez de descobrir o resultado so' no fim. */}
+            <div className="mb-4 pb-4 border-b border-line">
+              <h3 className="font-semibold text-sm mb-1">Notas até agora</h3>
+              <p className="text-xs text-faint mb-2">nota · (lances) · esperado</p>
+              <PainelAoVivo dimensoes={aoVivo} />
+            </div>
+
             <h3 className="font-semibold text-sm mb-1">Lances</h3>
             <p className="text-xs text-faint mb-3">
               {lances.length
