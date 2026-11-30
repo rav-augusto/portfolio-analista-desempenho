@@ -7,7 +7,7 @@ import { useUser } from '@/hooks/useUser'
 import { obterBenchmark } from '@/lib/stats/benchmark'
 import { DIMS_20 } from '@/lib/stats/benchmark'
 import {
-  detectarCortes, segmentar, extrairQuadroComMarca, extrairRecorte,
+  detectarCortes, segmentar, extrairQuadroComMarca, extrairRecorte, montarFolhaDoLance,
   type ProgressoCortes,
 } from '@/lib/video/cortes'
 import type { LeituraLance, TipoLance } from '@/lib/stats/ia-video'
@@ -16,7 +16,7 @@ import {
   PageHeader, Card, Button, Select, Textarea, Spinner, Badge, Modal,
 } from '@/components/app'
 import {
-  FileVideo, Scissors, Sparkles, Crosshair, Save, AlertTriangle, Trash2, ChevronLeft,
+  FileVideo, Scissors, Sparkles, Crosshair, Save, AlertTriangle, Trash2, ChevronLeft, Download,
 } from 'lucide-react'
 
 type Marcacao = { t: number; x: number; y: number }
@@ -84,6 +84,7 @@ export default function EditorAnaliseVideo() {
   const [aba, setAba] = useState<'lance' | 'fechamento'>('lance')
   const [confirmarRedeteccao, setConfirmarRedeteccao] = useState(false)
   const [analisando, setAnalisando] = useState(false)
+  const [baixando, setBaixando] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
   const [salvo, setSalvo] = useState<string | null>(null)
 
@@ -259,6 +260,42 @@ export default function EditorAnaliseVideo() {
     setSalvo(error ? null : 'Lance salvo.')
     if (error) setErro(error.message)
     else setTimeout(() => setSalvo(null), 2500)
+  }
+
+  /** Baixa os quadros do lance numa folha so'. Nao chama a IA, nao custa. */
+  const baixarQuadros = async () => {
+    const v = videoRef.current
+    if (!v || !lance || !analise) return
+    setErro(null)
+    setBaixando(true)
+    const eraPausado = v.paused
+    v.pause()
+    try {
+      const blob = await montarFolhaDoLance(v, {
+        marcacoes: lance.marcacoes,
+        inicio: lance.inicio_s,
+        fim: lance.fim_s,
+        titulo: `Lance ${lance.ordem} · ${mmss(lance.inicio_s)} – ${mmss(lance.fim_s)}`,
+        subtitulo: [
+          atleta?.nome,
+          analise.posicao,
+          analise.categoria,
+          analise.adversario ? `x ${analise.adversario}` : null,
+          TIPOS.find(t => t.v === lance.tipo)?.label,
+        ].filter(Boolean).join(' · '),
+      })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `lance-${String(lance.ordem).padStart(2, '0')}.png`
+      a.click()
+      URL.revokeObjectURL(url)
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : 'Falha ao gerar os quadros.')
+    } finally {
+      setBaixando(false)
+      if (!eraPausado) void v.play()
+    }
   }
 
   const analisar = async () => {
@@ -503,6 +540,8 @@ export default function EditorAnaliseVideo() {
                 lance={lance}
                 canEdit={podeEditar}
                 analisando={analisando}
+                baixando={baixando}
+                onBaixar={baixarQuadros}
                 salvo={salvo}
                 onCampo={atualizarLance}
                 onRemoverMarcacao={removerMarcacao}
@@ -592,11 +631,13 @@ export default function EditorAnaliseVideo() {
 }
 
 function LanceEditor({
-  lance, canEdit, analisando, salvo, onCampo, onRemoverMarcacao, onAnalisar, onSalvar,
+  lance, canEdit, analisando, baixando, salvo, onCampo, onRemoverMarcacao, onAnalisar, onSalvar, onBaixar,
 }: {
   lance: Lance
   canEdit: boolean
   analisando: boolean
+  baixando: boolean
+  onBaixar: () => void
   salvo: string | null
   onCampo: (c: Partial<Lance>) => void
   onRemoverMarcacao: (i: number) => void
@@ -670,11 +711,19 @@ function LanceEditor({
           <Sparkles className="w-4 h-4" />
           {analisando ? 'Lendo o lance…' : lance.leitura_ia ? 'Ler de novo' : 'Ler com IA'}
         </Button>
+        <Button variant="ghost" onClick={onBaixar} disabled={baixando}>
+          <Download className="w-4 h-4" />
+          {baixando ? 'Gerando…' : 'Baixar quadros'}
+        </Button>
         <Button variant="ghost" onClick={onSalvar} disabled={!canEdit}>
           <Save className="w-4 h-4" /> Salvar
         </Button>
         {salvo && <span className="text-xs text-green-500">{salvo}</span>}
       </div>
+      <p className="text-xs text-faint -mt-2">
+        <strong>Baixar quadros</strong> não usa a IA e não custa nada: gera uma imagem com os quadros do lance e o
+        atleta já circulado, pra você levar a leitura pra onde quiser.
+      </p>
 
       {lance.leitura_ia && (
         <div className="rounded-lg bg-surface-2 p-3">

@@ -282,6 +282,91 @@ export async function extrairQuadroComMarca(
 }
 
 /**
+ * Monta uma folha unica com os quadros do lance, pra levar a leitura pra
+ * fora do sistema.
+ *
+ * Por que existe: a leitura por IA e' a UNICA parte desta feature que
+ * custa dinheiro — corte, marcacao e extracao rodam aqui de graca. Pra
+ * quem analisa um atleta so', faz sentido usar o sistema pro trabalho
+ * pesado e levar os quadros pra onde a conversa ja' esta' paga. Esta
+ * funcao entrega um PNG unico, que e' mais facil de arrastar pra um chat
+ * do que oito arquivos soltos.
+ */
+export async function montarFolhaDoLance(
+  video: HTMLVideoElement,
+  opts: {
+    marcacoes: { t: number; x: number; y: number }[]
+    inicio: number
+    fim: number
+    titulo: string
+    subtitulo?: string
+    larguraQuadro?: number
+  }
+): Promise<Blob> {
+  const larguraQuadro = opts.larguraQuadro ?? 1100
+  const marcas = opts.marcacoes.slice(0, 6)
+  // Sem marcacao, distribui quadros pelo lance: serve pra ver a jogada
+  // mesmo antes de apontar o atleta.
+  const instantes = marcas.length
+    ? marcas
+    : Array.from({ length: 4 }, (_, i) => ({
+        t: opts.inicio + ((opts.fim - opts.inicio) * (i + 0.5)) / 4,
+        x: -1,
+        y: -1,
+      }))
+
+  const escala = Math.min(1, larguraQuadro / video.videoWidth)
+  const lq = Math.round(video.videoWidth * escala)
+  const aq = Math.round(video.videoHeight * escala)
+  const ESPACO = 8
+  const CABECALHO = 64
+  const RODAPE = 26
+
+  const canvas = document.createElement('canvas')
+  canvas.width = lq + ESPACO * 2
+  canvas.height = CABECALHO + instantes.length * (aq + RODAPE + ESPACO) + ESPACO
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new Error('Canvas 2D indisponível neste navegador.')
+
+  ctx.fillStyle = '#0f172a'
+  ctx.fillRect(0, 0, canvas.width, canvas.height)
+
+  ctx.fillStyle = '#fb923c'
+  ctx.font = 'bold 24px system-ui, sans-serif'
+  ctx.fillText(opts.titulo, ESPACO, 30)
+  if (opts.subtitulo) {
+    ctx.fillStyle = '#94a3b8'
+    ctx.font = '15px system-ui, sans-serif'
+    ctx.fillText(opts.subtitulo, ESPACO, 52)
+  }
+
+  let y = CABECALHO
+  for (const m of instantes) {
+    await irPara(video, m.t)
+    ctx.drawImage(video, ESPACO, y, lq, aq)
+
+    if (m.x >= 0) {
+      const raio = Math.max(14, Math.round(aq * 0.055))
+      ctx.beginPath()
+      ctx.arc(ESPACO + m.x * lq, y + m.y * aq, raio, 0, Math.PI * 2)
+      ctx.strokeStyle = '#f59e0b'
+      ctx.lineWidth = Math.max(2, Math.round(aq / 240))
+      ctx.stroke()
+    }
+
+    ctx.fillStyle = m.x >= 0 ? '#f59e0b' : '#94a3b8'
+    ctx.font = 'bold 17px system-ui, sans-serif'
+    const seg = `${Math.floor(m.t / 60)}:${(m.t % 60).toFixed(1).padStart(4, '0')}`
+    ctx.fillText(m.x >= 0 ? `${seg}  ← atleta no círculo` : seg, ESPACO, y + aq + 19)
+    y += aq + RODAPE + ESPACO
+  }
+
+  return new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob(b => (b ? resolve(b) : reject(new Error('Falha ao gerar a imagem.'))), 'image/png')
+  })
+}
+
+/**
  * Recorte ampliado em volta de um ponto normalizado (0..1).
  *
  * Existe por um motivo medido: na camera de linha lateral o atleta ocupa
