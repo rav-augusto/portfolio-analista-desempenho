@@ -24,7 +24,7 @@ import {
 } from '@/components/app'
 import {
   FileVideo, Scissors, Sparkles, Crosshair, Save, AlertTriangle, Trash2, ChevronLeft, Download, PencilRuler,
-  Merge,
+  Merge, X, Play,
 } from 'lucide-react'
 
 type Marcacao = { t: number; x: number; y: number }
@@ -67,6 +67,13 @@ const TIPOS: { v: TipoLance | 'indefinido'; label: string }[] = [
   { v: 'penalti', label: 'Pênalti' },
   { v: 'sem_bola', label: 'Movimentação sem bola' },
 ]
+
+/**
+ * Altura da barra de controles nativa do <video>. A camada de marcacao
+ * para acima dela: cobrindo-a, o clique no play/barra morria no overlay
+ * e o video nao dava pra tocar.
+ */
+const ALTURA_CONTROLES = 48
 
 const mmss = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`
 const rotuloDim = (k: string) => DIMS_20.find(d => d.key === k)?.label ?? k
@@ -261,7 +268,23 @@ export default function EditorAnaliseVideo() {
     else setAnalise(a => (a ? { ...a, categoria: nova || null } : a))
   }
 
+  /**
+   * Instante em que o play deve parar sozinho. So' e' preenchido por
+   * "Ver este lance": com o play nativo, o video segue direto pro
+   * proximo lance, que e' o certo quando ele quer ver a sequencia.
+   */
+  const pararEm = useRef<number | null>(null)
+
+  const tocarLance = (l: Lance) => {
+    const v = videoRef.current
+    if (!v) return
+    pararEm.current = l.fim_s
+    v.currentTime = l.inicio_s + 0.05
+    void v.play()
+  }
+
   const irParaLance = (l: Lance) => {
+    pararEm.current = null
     setSelecionado(l.id)
     setAba('lance')
     // O quadro e' de um lance so'; manter aberto mostraria o desenho
@@ -337,13 +360,11 @@ export default function EditorAnaliseVideo() {
   const marcar = useCallback((ev: React.MouseEvent<HTMLDivElement>) => {
     const v = videoRef.current
     if (!v || !lance || !podeEditar) return
-    const r = ev.currentTarget.getBoundingClientRect()
-    // A faixa de baixo e' o controle nativo do video. Ignorar o clique ali
-    // (em vez de encurtar o overlay) e' o que mantem r.height igual a
-    // altura do quadro: encurtando a caixa, todo y sairia esticado e o
-    // circulo mandado pra IA cairia abaixo do atleta, que tem ~30px.
-    const ALTURA_CONTROLES = 48
-    if (ev.clientY > r.bottom - ALTURA_CONTROLES) return
+    // Mede contra o <video>, nao contra o overlay: o overlay para acima
+    // dos controles (senao nao da' pra dar play), e usar a altura dele
+    // esticaria todo o y — o circulo mandado pra IA cairia abaixo do
+    // atleta, que tem ~30px no quadro.
+    const r = v.getBoundingClientRect()
     const x = (ev.clientX - r.left) / r.width
     const y = (ev.clientY - r.top) / r.height
     if (x < 0 || x > 1 || y < 0 || y > 1) return
@@ -647,21 +668,39 @@ export default function EditorAnaliseVideo() {
                   preload="auto"
                   className="w-full h-full"
                   onLoadedMetadata={aoCarregarMetadata}
-                  onTimeUpdate={e => setTempo(e.currentTarget.currentTime)}
+                  onTimeUpdate={e => {
+                    const v = e.currentTarget
+                    setTempo(v.currentTime)
+                    if (pararEm.current !== null && v.currentTime >= pararEm.current) {
+                      pararEm.current = null
+                      v.pause()
+                    }
+                  }}
                   onSeeked={e => setTempo(e.currentTarget.currentTime)}
                 />
                 {lance && podeEditar && (
                   <div
                     onClick={marcar}
-                    className="absolute inset-0 cursor-crosshair"
+                    className="absolute inset-x-0 top-0 cursor-crosshair"
+                    style={{ bottom: ALTURA_CONTROLES }}
                     title="Clique em cima do atleta para marcar onde ele está"
-                  >
+                  />
+                )}
+                {lance && (
+                  <div className="absolute inset-0 pointer-events-none">
                     {lance.marcacoes.map((m, i) => (
-                      <span
+                      <button
                         key={i}
-                        className="absolute w-9 h-9 -ml-[18px] -mt-[18px] rounded-full border-2 border-amber-400 pointer-events-none"
+                        type="button"
+                        onClick={() => removerMarcacao(i)}
+                        disabled={!podeEditar}
+                        title={podeEditar ? `Marca em ${mmss(m.t)} — clique para apagar` : `Marca em ${mmss(m.t)}`}
+                        aria-label={`Apagar marca em ${mmss(m.t)}`}
+                        className="group absolute w-9 h-9 -ml-[18px] -mt-[18px] grid place-items-center rounded-full border-2 border-amber-400 pointer-events-auto hover:border-red-500 hover:bg-red-500/25 disabled:pointer-events-none"
                         style={{ left: `${m.x * 100}%`, top: `${m.y * 100}%` }}
-                      />
+                      >
+                        <X className="w-4 h-4 text-red-400 opacity-0 group-hover:opacity-100" />
+                      </button>
                     ))}
                   </div>
                 )}
@@ -710,9 +749,15 @@ export default function EditorAnaliseVideo() {
                   </>
                 )}
                 {lance && (
+                  <Button variant="ghost" onClick={() => tocarLance(lance)}>
+                    <Play className="w-4 h-4" />
+                    Ver o lance {lance.ordem} ({mmss(lance.inicio_s)} → {mmss(lance.fim_s)})
+                  </Button>
+                )}
+                {lance && (
                   <span className="text-sm text-muted flex items-center gap-1.5">
                     <Crosshair className="w-4 h-4" />
-                    Lance {lance.ordem} · clique no atleta pra marcar
+                    clique no atleta pra marcar
                   </span>
                 )}
               </div>
@@ -1051,6 +1096,7 @@ function LanceEditor({
           <p className="text-xs text-muted">
             Pause no momento certo e clique em cima dele no vídeo. Duas ou três marcas ao longo do lance
             bastam — é o que impede a leitura de trocar o atleta por um companheiro no aglomerado.
+            Para apagar, clique de novo em cima do círculo.
           </p>
         ) : (
           <div className="flex flex-wrap gap-1.5">
