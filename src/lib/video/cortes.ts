@@ -64,19 +64,86 @@ function irPara(video: HTMLVideoElement, t: number, sinal?: AbortSignal): Promis
   })
 }
 
-/** Luma (cinza) numa grade pequena. Resolucao baixa de proposito: o que
- *  distingue corte de panoramica e' a mudanca global, nao o detalhe. */
-function amostrarLuma(
-  video: HTMLVideoElement,
-  ctx: CanvasRenderingContext2D
-): Uint8ClampedArray {
-  ctx.drawImage(video, 0, 0, LARGURA_AMOSTRA, ALTURA_AMOSTRA)
-  const { data } = ctx.getImageData(0, 0, LARGURA_AMOSTRA, ALTURA_AMOSTRA)
-  const luma = new Uint8ClampedArray(LARGURA_AMOSTRA * ALTURA_AMOSTRA)
-  for (let i = 0, p = 0; i < data.length; i += 4, p++) {
-    luma[p] = (data[i] * 299 + data[i + 1] * 587 + data[i + 2] * 114) / 1000
+/**
+ * Luma (cinza) numa grade pequena, com filtro de verdade na reducao.
+ *
+ * `imageSmoothingQuality` existe aqui por um bug medido, nao por capricho.
+ * O padrao e' 'low': reduzindo 1280x720 pra 64x36 (20x) o filtro barato
+ * do Chrome vira amostragem por ponto, e a textura da grama mais o
+ * tremor da camera passam a contar como "mudanca". Medido no video do
+ * Danubio, no proprio navegador:
+ *
+ *   padrao ('low')   mediana 0,0193  MAD 0,0122  ->  1 corte
+ *   'high'           mediana 0,0030  MAD 0,0016  -> 30 cortes
+ *
+ * Como o limiar e' mediana + k x MAD, o ruido levantava o limiar junto e
+ * enterrava os cortes reais: o jogo do Danubio saiu com 2 lances em vez
+ * de uns 20. Reduzir em etapas de 2x tambem foi testado e nao mudou
+ * nada, nem num 4K (60x) — 'high' ja' da' conta, entao fica o simples.
+ *
+ * Resolucao baixa e' de proposito: o que distingue corte de panoramica
+ * e' a mudanca global, nao o detalhe.
+ *
+ * `imageSmoothingQuality` nao existe em todo navegador (o Firefox
+ * historicamente ignora). Onde for no-op, a deteccao voltaria calada ao
+ * comportamento quebrado — 1 corte, sem aviso nenhum na tela. Por isso
+ * a propriedade e' LIDA de volta depois de escrita: se nao pegou, o
+ * quadro desce em etapas de 2x, onde o filtro ruim nao tem como errar.
+ */
+function criarAmostrador(): { ctx: CanvasRenderingContext2D; ler: (v: HTMLVideoElement) => Uint8ClampedArray } {
+  const canvas = document.createElement('canvas')
+  canvas.width = LARGURA_AMOSTRA
+  canvas.height = ALTURA_AMOSTRA
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })
+  if (!ctx) throw new Error('Canvas 2D indisponível neste navegador.')
+  ctx.imageSmoothingEnabled = true
+  ctx.imageSmoothingQuality = 'high'
+  const temQualidade = ctx.imageSmoothingQuality === 'high'
+
+  // So' montado quando precisa: no Chrome/Edge/Safari fica vazio e cada
+  // quadro custa um `drawImage` so'.
+  const etapas: { c: HTMLCanvasElement; x: CanvasRenderingContext2D; w: number; h: number }[] = []
+
+  const desenhar = (v: HTMLVideoElement) => {
+    if (temQualidade || !v.videoWidth) {
+      ctx.drawImage(v, 0, 0, LARGURA_AMOSTRA, ALTURA_AMOSTRA)
+      return
+    }
+    if (!etapas.length) {
+      let w = v.videoWidth
+      let h = v.videoHeight
+      while (w >= LARGURA_AMOSTRA * 2 && h >= ALTURA_AMOSTRA * 2) {
+        w = Math.round(w / 2)
+        h = Math.round(h / 2)
+        const c = document.createElement('canvas')
+        c.width = w
+        c.height = h
+        const x = c.getContext('2d')
+        if (!x) break
+        x.imageSmoothingEnabled = true
+        etapas.push({ c, x, w, h })
+      }
+    }
+    let origem: CanvasImageSource = v
+    for (const e of etapas) {
+      e.x.drawImage(origem, 0, 0, e.w, e.h)
+      origem = e.c
+    }
+    ctx.drawImage(origem, 0, 0, LARGURA_AMOSTRA, ALTURA_AMOSTRA)
   }
-  return luma
+
+  return {
+    ctx,
+    ler(v) {
+      desenhar(v)
+      const { data } = ctx.getImageData(0, 0, LARGURA_AMOSTRA, ALTURA_AMOSTRA)
+      const saida = new Uint8ClampedArray(LARGURA_AMOSTRA * ALTURA_AMOSTRA)
+      for (let i = 0, p = 0; i < data.length; i += 4, p++) {
+        saida[p] = (data[i] * 299 + data[i + 1] * 587 + data[i + 2] * 114) / 1000
+      }
+      return saida
+    },
+  }
 }
 
 function diferenca(a: Uint8ClampedArray, b: Uint8ClampedArray): number {
@@ -104,12 +171,31 @@ const mediana = (v: number[]): number => {
  * camera tremida tem mediana alta e exige mais pra ser corte; camera de
  * tripe tem mediana baixa e um corte pequeno ja' se destaca.
  */
-function limiarAdaptativo(scores: number[]): number {
+/**
+ * Quanto k x MAD e piso cada nivel usa.
+ *
+ * Nao existe limiar unico que acerte: medido no video do Danubio (2:09,
+ * 20 e poucos lances), o corte real de 1:09,7 pontua 0,018 — ABAIXO de
+ * falsos positivos como o replay de 0:34 (0,030). Qualquer limiar que
+ * pegue aquele corte traz lixo junto. Por isso a escolha e' do analista:
+ * 'alta' erra pra mais e ele junta o que sobrou; 'baixa' erra pra menos
+ * e ele corta o que faltou.
+ */
+export type Sensibilidade = 'baixa' | 'media' | 'alta'
+
+const NIVEIS: Record<Sensibilidade, { k: number; piso: number }> = {
+  baixa: { k: 9, piso: 0.040 },
+  media: { k: 7, piso: 0.022 },
+  alta:  { k: 5, piso: 0.014 },
+}
+
+function limiarAdaptativo(scores: number[], sens: Sensibilidade): number {
+  const { k, piso } = NIVEIS[sens]
   const med = mediana(scores)
   const mad = mediana(scores.map(s => Math.abs(s - med)))
   // Piso absoluto: sem ele, um video sem corte nenhum (mediana ~0, MAD ~0)
   // transformaria qualquer ruido de compressao em corte.
-  return Math.max(0.045, med + 7 * mad)
+  return Math.max(piso, med + k * mad)
 }
 
 /**
@@ -124,19 +210,17 @@ export async function detectarCortes(
   opts: {
     passo?: number
     refinar?: boolean
+    sensibilidade?: Sensibilidade
     onProgresso?: (p: ProgressoCortes) => void
     sinal?: AbortSignal
   } = {}
 ): Promise<Corte[]> {
   const passo = opts.passo ?? 0.25
+  const sens = opts.sensibilidade ?? 'media'
   const dur = video.duration
   if (!isFinite(dur) || dur <= 0) throw new Error('Vídeo sem duração conhecida.')
 
-  const canvas = document.createElement('canvas')
-  canvas.width = LARGURA_AMOSTRA
-  canvas.height = ALTURA_AMOSTRA
-  const ctx = canvas.getContext('2d', { willReadFrequently: true })
-  if (!ctx) throw new Error('Canvas 2D indisponível neste navegador.')
+  const { ler } = criarAmostrador()
 
   const total = Math.floor(dur / passo)
   const scores: { t: number; score: number }[] = []
@@ -145,7 +229,7 @@ export async function detectarCortes(
   for (let i = 0, t = 0; t < dur - passo; i++, t += passo) {
     if (opts.sinal?.aborted) throw new DOMException('Cancelado', 'AbortError')
     await irPara(video, t, opts.sinal)
-    const atual = amostrarLuma(video, ctx)
+    const atual = ler(video)
     if (anterior) scores.push({ t, score: diferenca(anterior, atual) })
     anterior = atual
     if (i % 8 === 0) opts.onProgresso?.({ fase: 'amostrando', atual: i, total })
@@ -153,7 +237,7 @@ export async function detectarCortes(
 
   if (scores.length < 4) return []
 
-  const limiar = limiarAdaptativo(scores.map(s => s.score))
+  const limiar = limiarAdaptativo(scores.map(s => s.score), sens)
   const acima = scores.filter(s => s.score >= limiar).sort((a, b) => b.score - a.score)
 
   // Agrupa deteccoes vizinhas. Depois de um corte a camera ainda assenta
@@ -173,30 +257,43 @@ export async function detectarCortes(
   for (let i = 0; i < cortes.length; i++) {
     if (opts.sinal?.aborted) throw new DOMException('Cancelado', 'AbortError')
     opts.onProgresso?.({ fase: 'refinando', atual: i, total: cortes.length })
-    cortes[i].t = await refinarCorte(video, ctx, cortes[i].t - passo, cortes[i].t + passo, opts.sinal)
+    cortes[i].t = await refinarCorte(
+      video, ler, cortes[i].t - passo, cortes[i].t + passo, cortes[i].score, opts.sinal
+    )
   }
   return cortes
 }
 
 async function refinarCorte(
   video: HTMLVideoElement,
-  ctx: CanvasRenderingContext2D,
+  ler: (v: HTMLVideoElement) => Uint8ClampedArray,
   de: number,
   ate: number,
+  score: number,
   sinal?: AbortSignal
 ): Promise<number> {
   let a = Math.max(0, de)
   let b = ate
   await irPara(video, a, sinal)
-  let lumaA = amostrarLuma(video, ctx)
+  let lumaA = ler(video)
+
+  // Metade da altura do proprio corte, nao um numero fixo.
+  //
+  // Era 0,02 fixo, calibrado quando o amostrador ainda aliasava e tudo
+  // media ~6x mais alto. Depois do conserto, um corte legitimo pontua
+  // 0,018 — abaixo de 0,02 — e a busca binaria nunca entrava no ramo
+  // "o corte esta antes do meio": `a` subia ate' encostar em `b` e a
+  // funcao devolvia `ate`, ou seja, o corte saia ate' meio segundo
+  // atrasado. Justamente o que o refino existe pra evitar.
+  const limiarRefino = Math.max(0.006, score * 0.5)
 
   // ~1/30s: parar antes disso so' gasta seek, porque o video nao tem
   // quadro intermediario pra entregar.
   while (b - a > 0.034) {
     const meio = (a + b) / 2
     await irPara(video, meio, sinal)
-    const lumaMeio = amostrarLuma(video, ctx)
-    if (diferenca(lumaA, lumaMeio) > 0.02) {
+    const lumaMeio = ler(video)
+    if (diferenca(lumaA, lumaMeio) > limiarRefino) {
       b = meio
     } else {
       a = meio
@@ -235,6 +332,8 @@ export async function extrairQuadro(
   canvas.height = altura
   const ctx = canvas.getContext('2d')
   if (!ctx) throw new Error('Canvas 2D indisponível neste navegador.')
+  ctx.imageSmoothingEnabled = true
+  ctx.imageSmoothingQuality = 'high'
   ctx.drawImage(video, 0, 0, largura, altura)
   return {
     dataUrl: canvas.toDataURL('image/jpeg', opts.qualidade ?? 0.85),
@@ -267,6 +366,8 @@ export async function extrairQuadroComMarca(
   canvas.height = altura
   const ctx = canvas.getContext('2d')
   if (!ctx) throw new Error('Canvas 2D indisponível neste navegador.')
+  ctx.imageSmoothingEnabled = true
+  ctx.imageSmoothingQuality = 'high'
   ctx.drawImage(video, 0, 0, largura, altura)
 
   // Raio proporcional a altura do quadro: num video 4K o circulo de 30px
@@ -327,6 +428,9 @@ export async function montarFolhaDoLance(
   canvas.height = CABECALHO + instantes.length * (aq + RODAPE + ESPACO) + ESPACO
   const ctx = canvas.getContext('2d')
   if (!ctx) throw new Error('Canvas 2D indisponível neste navegador.')
+
+  ctx.imageSmoothingEnabled = true
+  ctx.imageSmoothingQuality = 'high'
 
   ctx.fillStyle = '#0f172a'
   ctx.fillRect(0, 0, canvas.width, canvas.height)

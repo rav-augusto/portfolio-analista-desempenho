@@ -8,7 +8,7 @@ import { obterBenchmark } from '@/lib/stats/benchmark'
 import { DIMS_20 } from '@/lib/stats/benchmark'
 import {
   detectarCortes, segmentar, extrairQuadro, extrairQuadroComMarca, extrairRecorte, montarFolhaDoLance,
-  type ProgressoCortes,
+  type ProgressoCortes, type Sensibilidade,
 } from '@/lib/video/cortes'
 import {
   MODELOS, calcularCusto,
@@ -24,6 +24,7 @@ import {
 } from '@/components/app'
 import {
   FileVideo, Scissors, Sparkles, Crosshair, Save, AlertTriangle, Trash2, ChevronLeft, Download, PencilRuler,
+  Merge,
 } from 'lucide-react'
 
 type Marcacao = { t: number; x: number; y: number }
@@ -93,6 +94,16 @@ export default function EditorAnaliseVideo() {
   const [selecionado, setSelecionado] = useState<string | null>(null)
   const [aba, setAba] = useState<'lance' | 'fechamento'>('lance')
   const [confirmarRedeteccao, setConfirmarRedeteccao] = useState(false)
+  // Nao existe limiar que sirva pros dois casos (ver NIVEIS em
+  // cortes.ts): quem decide se prefere corte a mais ou a menos e' quem
+  // vai assistir, entao a escolha fica na tela.
+  const [sensibilidade, setSensibilidade] = useState<Sensibilidade>('alta')
+  const [juntando, setJuntando] = useState<Lance | null>(null)
+  // A renumeracao sao N round-trips; sem trava, dois cliques seguidos
+  // trabalham sobre o mesmo `lances` e colidem no UNIQUE (analise_id,
+  // ordem) no meio do loop, deixando o banco meio renumerado.
+  const [juntandoAgora, setJuntandoAgora] = useState(false)
+  const [tempo, setTempo] = useState(0)
   const [analisando, setAnalisando] = useState(false)
   const [baixando, setBaixando] = useState(false)
   const [quadroDecisao, setQuadroDecisao] = useState<string | null>(null)
@@ -206,6 +217,7 @@ export default function EditorAnaliseVideo() {
       const cortes = await detectarCortes(v, {
         passo: 0.25,
         refinar: true,
+        sensibilidade,
         sinal: ctrl.signal,
         onProgresso: setProgresso,
       })
@@ -257,6 +269,68 @@ export default function EditorAnaliseVideo() {
     setQuadroDecisao(null)
     const v = videoRef.current
     if (v) { v.pause(); v.currentTime = l.inicio_s + 0.05 }
+  }
+
+  /**
+   * Junta este lance ao anterior, apagando o corte entre os dois.
+   *
+   * A deteccao erra pra mais de proposito (sensibilidade alta): perder
+   * um corte real emenda dois lances numa leitura so', que foi o erro
+   * original desta feature. Corte sobrando e' barato — some com um
+   * clique. Corte faltando so' se descobre assistindo tudo de novo.
+   */
+  const juntarComAnterior = async (l: Lance) => {
+    const i = lances.findIndex(x => x.id === l.id)
+    if (i <= 0 || juntandoAgora) return
+    const ant = lances[i - 1]
+    setErro(null)
+    setJuntando(null)
+    setJuntandoAgora(true)
+
+    // Qualquer falha no meio deixa o banco a meio caminho. Em vez de
+    // adivinhar o que foi escrito, recarrego: a tela volta a ser o que
+    // o banco diz. Sem isso o lance apagado continua na lista e um
+    // "Salvar" nele responde "Lance salvo." sem ter escrito nada —
+    // supabase-js nao da' erro quando o update casa zero linhas.
+    const falhou = async (msg: string) => {
+      setErro(`${msg} — recarreguei a lista do banco pra não ficar desencontrada.`)
+      await carregar()
+      setJuntandoAgora(false)
+    }
+
+    try {
+      // As marcacoes do lance apagado continuam valendo: os instantes
+      // caem dentro da faixa do lance que sobra. Jogar fora seria
+      // perder o trabalho mais caro da tela depois da leitura paga.
+      const { error: e1 } = await supabase.from('lances_video').update({
+        fim_s: l.fim_s,
+        marcacoes: [...ant.marcacoes, ...l.marcacoes].sort((a, b) => a.t - b.t),
+      }).eq('id', ant.id)
+      if (e1) return await falhou(e1.message)
+
+      const { error: e2 } = await supabase.from('lances_video').delete().eq('id', l.id)
+      if (e2) return await falhou(e2.message)
+
+      // Renumera em ordem crescente: (analise_id, ordem) e' unico, e o
+      // lugar que acabou de vagar e' justamente o do proximo.
+      for (const seg of lances.slice(i + 1)) {
+        const { error } = await supabase
+          .from('lances_video').update({ ordem: seg.ordem - 1 }).eq('id', seg.id)
+        if (error) return await falhou(error.message)
+      }
+
+      setLances(prev => prev
+        .filter(x => x.id !== l.id)
+        .map(x =>
+          x.id === ant.id
+            ? { ...x, fim_s: l.fim_s, marcacoes: [...x.marcacoes, ...l.marcacoes].sort((a, b) => a.t - b.t) }
+          : x.ordem > l.ordem ? { ...x, ordem: x.ordem - 1 }
+          : x))
+      if (selecionado === l.id) setSelecionado(ant.id)
+      setJuntandoAgora(false)
+    } catch (e) {
+      await falhou(e instanceof Error ? e.message : 'Falha ao juntar os lances.')
+    }
   }
 
   /** Clique no quadro = "o atleta está aqui, neste instante". */
@@ -573,6 +647,8 @@ export default function EditorAnaliseVideo() {
                   preload="auto"
                   className="w-full h-full"
                   onLoadedMetadata={aoCarregarMetadata}
+                  onTimeUpdate={e => setTempo(e.currentTarget.currentTime)}
+                  onSeeked={e => setTempo(e.currentTarget.currentTime)}
                 />
                 {lance && podeEditar && (
                   <div
@@ -591,6 +667,18 @@ export default function EditorAnaliseVideo() {
                 )}
               </div>
 
+              {lances.length > 0 && (
+                <ReguaDeCortes
+                  lances={lances}
+                  tempo={tempo}
+                  selecionado={selecionado}
+                  onIr={id => {
+                    const alvo = lances.find(l => l.id === id)
+                    if (alvo) irParaLance(alvo)
+                  }}
+                />
+              )}
+
               <div className="flex flex-wrap items-center gap-2 mt-3">
                 <Button
                   onClick={() => (lances.length > 0 ? setConfirmarRedeteccao(true) : void detectar())}
@@ -599,6 +687,20 @@ export default function EditorAnaliseVideo() {
                   <Scissors className="w-4 h-4" />
                   {lances.length ? 'Detectar lances de novo' : 'Detectar lances'}
                 </Button>
+                {!detectando && podeEditar && (
+                  <div className="w-auto shrink-0">
+                  <Select
+                    value={sensibilidade}
+                    onChange={e => setSensibilidade(e.target.value as Sensibilidade)}
+                    className="w-auto"
+                    aria-label="Sensibilidade do corte"
+                  >
+                    <option value="alta">Achar todos os cortes (erra pra mais)</option>
+                    <option value="media">Equilibrado</option>
+                    <option value="baixa">Só os cortes óbvios</option>
+                  </Select>
+                  </div>
+                )}
                 {detectando && (
                   <>
                     <span className="text-sm text-muted">
@@ -741,24 +843,40 @@ export default function EditorAnaliseVideo() {
                 : 'Rode a detecção pra separar os lances.'}
             </p>
             <div className="space-y-1.5">
-              {lances.map(l => (
-                <button
+              {lances.map((l, i) => (
+                <div
                   key={l.id}
-                  onClick={() => irParaLance(l)}
-                  className={`w-full text-left px-3 py-2 rounded-lg border transition-colors ${
+                  className={`relative rounded-lg border transition-colors ${
                     l.id === selecionado ? 'border-brand bg-brand/10' : 'border-transparent hover:bg-surface-2'
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-medium">#{l.ordem}</span>
-                    <span className="text-xs text-faint">{mmss(l.inicio_s)} – {mmss(l.fim_s)}</span>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-1.5 mt-1">
-                    <Badge>{TIPOS.find(t => t.v === l.tipo)?.label}</Badge>
-                    {l.marcacoes.length > 0 && <Badge>{l.marcacoes.length} marca{l.marcacoes.length > 1 ? 's' : ''}</Badge>}
-                    {l.leitura_ia && <Badge>lida</Badge>}
-                  </div>
-                </button>
+                  <button onClick={() => irParaLance(l)} className="w-full text-left px-3 py-2">
+                    <div className="flex items-center justify-between gap-2 pr-6">
+                      <span className="text-sm font-medium">#{l.ordem}</span>
+                      <span className="text-xs text-faint">{mmss(l.inicio_s)} – {mmss(l.fim_s)}</span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                      <Badge>{TIPOS.find(t => t.v === l.tipo)?.label}</Badge>
+                      {l.marcacoes.length > 0 && <Badge>{l.marcacoes.length} marca{l.marcacoes.length > 1 ? 's' : ''}</Badge>}
+                      {l.leitura_ia && <Badge>lida</Badge>}
+                      {(l.notas_analista?.length ?? 0) > 0 && (
+                        <Badge variant="positive">{l.notas_analista.length} nota{l.notas_analista.length > 1 ? 's' : ''}</Badge>
+                      )}
+                    </div>
+                  </button>
+                  {i > 0 && podeEditar && (
+                    <button
+                      type="button"
+                      onClick={() => setJuntando(l)}
+                      disabled={juntandoAgora}
+                      title="Não era corte — juntar com o lance de cima"
+                      aria-label={`Juntar o lance ${l.ordem} com o anterior`}
+                      className="absolute top-1.5 right-1.5 p-1 rounded text-faint hover:text-brand hover:bg-surface-2 disabled:opacity-40"
+                    >
+                      <Merge className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
               ))}
             </div>
           </Card>
@@ -787,6 +905,96 @@ export default function EditorAnaliseVideo() {
           </Button>
         </div>
       </Modal>
+
+      <Modal
+        isOpen={!!juntando}
+        onClose={() => setJuntando(null)}
+        title="Juntar com o lance de cima?"
+        size="sm"
+      >
+        {juntando && (
+          <>
+            <p className="text-sm text-muted">
+              O corte em <strong>{mmss(juntando.inicio_s)}</strong> some e os dois viram um lance só
+              {(() => {
+                const perde: string[] = []
+                if (juntando.leitura_ia) perde.push('a leitura da IA (já paga)')
+                if (juntando.leitura_analista) perde.push('o que você escreveu')
+                if (juntando.notas_analista?.length) perde.push(`${juntando.notas_analista.length} nota(s) sua(s)`)
+                if (juntando.desenho?.formas.length) perde.push('o desenho')
+                if (juntando.tipo !== 'indefinido' || juntando.resultado) perde.push('o tipo/resultado que você classificou')
+                return perde.length
+                  ? <> — e <strong>você perde {perde.join(', ')}</strong> deste lance.</>
+                  : <>. Este lance ainda não tem leitura nem nota, então nada se perde.</>
+              })()}
+            </p>
+            {juntando.marcacoes.length > 0 && (
+              <p className="text-xs text-faint mt-2">
+                As {juntando.marcacoes.length} marcações do atleta vão junto pro lance de cima — os
+                instantes continuam dentro da faixa.
+              </p>
+            )}
+            <div className="flex justify-end gap-2 mt-4">
+              <Button variant="ghost" onClick={() => setJuntando(null)}>Cancelar</Button>
+              <Button disabled={juntandoAgora} onClick={() => void juntarComAnterior(juntando)}>
+                {juntandoAgora ? 'Juntando…' : 'Juntar'}
+              </Button>
+            </div>
+          </>
+        )}
+      </Modal>
+    </div>
+  )
+}
+
+/**
+ * Regua de cortes: o video inteiro numa barra, um bloco por lance.
+ *
+ * Existe porque a lista lateral diz "0:31,4 – 2:09,3" e isso nao diz
+ * nada sobre ONDE o corte caiu. Vendo os blocos lado a lado da' pra
+ * perceber de relance que um lance de 1:38 e' corte faltando, sem
+ * precisar assistir pra descobrir.
+ */
+function ReguaDeCortes({
+  lances, tempo, selecionado, onIr,
+}: {
+  lances: { id: string; ordem: number; inicio_s: number; fim_s: number }[]
+  tempo: number
+  selecionado: string | null
+  onIr: (id: string) => void
+}) {
+  const dur = lances[lances.length - 1]?.fim_s ?? 0
+  if (dur <= 0) return null
+  const pct = (t: number) => `${Math.max(0, Math.min(100, (t / dur) * 100))}%`
+
+  return (
+    <div className="mt-3">
+      <div className="relative h-7 rounded-md overflow-hidden bg-surface select-none">
+        {lances.map(l => (
+          <button
+            key={l.id}
+            type="button"
+            onClick={() => onIr(l.id)}
+            title={`Lance ${l.ordem} — ${mmss(l.inicio_s)} a ${mmss(l.fim_s)}`}
+            aria-label={`Ir para o lance ${l.ordem}`}
+            className={`absolute top-0 bottom-0 overflow-hidden border-r border-line text-[10px] leading-7 tabular-nums transition-colors ${
+              l.id === selecionado
+                ? 'bg-brand/70 text-app font-semibold'
+                : 'bg-surface-2 text-faint hover:bg-brand/20'
+            }`}
+            style={{ left: pct(l.inicio_s), width: pct(l.fim_s - l.inicio_s) }}
+          >
+            {l.ordem}
+          </button>
+        ))}
+        <div
+          className="absolute top-0 bottom-0 w-[3px] bg-strong pointer-events-none"
+          style={{ left: pct(tempo) }}
+        />
+      </div>
+      <p className="text-xs text-faint mt-1">
+        Um bloco por lance; a linha clara é onde o vídeo está. Clique num bloco pra pular pro corte.
+      </p>
     </div>
   )
 }
