@@ -7,7 +7,7 @@ import { useUser } from '@/hooks/useUser'
 import { obterBenchmark } from '@/lib/stats/benchmark'
 import { DIMS_20 } from '@/lib/stats/benchmark'
 import {
-  detectarCortes, segmentar, extrairQuadro, extrairQuadroComMarca, extrairRecorte, montarFolhaDoLance,
+  detectarCortes, segmentar, extrairQuadro, extrairQuadroComMarca, extrairRecorte,
   montarCartaoDaDecisao,
   type ProgressoCortes, type Sensibilidade,
 } from '@/lib/video/cortes'
@@ -430,57 +430,40 @@ export default function EditorAnaliseVideo() {
   }
 
   /**
-   * Baixa a imagem do lance. Nao chama a IA, nao custa.
+   * Baixa a devolutiva do lance: o quadro com o desenho por cima. Nao
+   * chama a IA, nao custa.
    *
-   * Com desenho, sai o cartao da decisao — e' a imagem que explica
-   * alguma coisa pro atleta. Sem desenho, cai na folha de quadros crus,
-   * que serve pra outra coisa: conferir se o lance da' pra enxergar
-   * antes de pagar a leitura. Botao unico porque sao o mesmo gesto
-   * ("me da' essa jogada em imagem") em dois momentos do trabalho.
+   * So' existe com desenho. A folha de quadros crus saiu daqui: um
+   * quadro parado de um lance de nove segundos nao conta nada pro
+   * menino, e um botao que entrega isso ensina que o produto e' fraco.
    */
-  const baixarQuadros = async () => {
+  const baixarDevolutiva = async () => {
     const v = videoRef.current
     if (!v || !lance || !analise) return
+    if (!lance.desenho?.formas.length) return
     setErro(null)
     setBaixando(true)
     const eraPausado = v.paused
     v.pause()
-    const subtitulo = [
-      atleta?.nome,
-      analise.posicao,
-      analise.categoria,
-      analise.adversario ? `x ${analise.adversario}` : null,
-      TIPOS.find(t => t.v === lance.tipo)?.label,
-    ].filter(Boolean).join(' · ')
     try {
-      if (lance.desenho?.formas.length) {
-        const cartao = await montarCartaoDaDecisao(v, {
-          t: lance.desenho.t,
-          formas: lance.desenho.formas,
-          titulo: `Lance ${lance.ordem} · ${mmss(lance.inicio_s)} – ${mmss(lance.fim_s)}`,
-          subtitulo,
-          decisao: DECISOES.find(d => d.v === lance.decisao)?.label ?? null,
-          nota: lance.leitura_analista,
-        })
-        const urlCartao = URL.createObjectURL(cartao)
-        const linkCartao = document.createElement('a')
-        linkCartao.href = urlCartao
-        linkCartao.download = `devolutiva-lance-${String(lance.ordem).padStart(2, '0')}.png`
-        linkCartao.click()
-        URL.revokeObjectURL(urlCartao)
-        return
-      }
-      const blob = await montarFolhaDoLance(v, {
-        marcacoes: lance.marcacoes,
-        inicio: lance.inicio_s,
-        fim: lance.fim_s,
+      const cartao = await montarCartaoDaDecisao(v, {
+        t: lance.desenho.t,
+        formas: lance.desenho.formas,
         titulo: `Lance ${lance.ordem} · ${mmss(lance.inicio_s)} – ${mmss(lance.fim_s)}`,
-        subtitulo,
+        subtitulo: [
+          atleta?.nome,
+          analise.posicao,
+          analise.categoria,
+          analise.adversario ? `x ${analise.adversario}` : null,
+          TIPOS.find(t => t.v === lance.tipo)?.label,
+        ].filter(Boolean).join(' · '),
+        decisao: DECISOES.find(d => d.v === lance.decisao)?.label ?? null,
+        nota: lance.leitura_analista,
       })
-      const url = URL.createObjectURL(blob)
+      const url = URL.createObjectURL(cartao)
       const a = document.createElement('a')
       a.href = url
-      a.download = `lance-${String(lance.ordem).padStart(2, '0')}.png`
+      a.download = `devolutiva-lance-${String(lance.ordem).padStart(2, '0')}.png`
       a.click()
       URL.revokeObjectURL(url)
     } catch (e) {
@@ -820,7 +803,7 @@ export default function EditorAnaliseVideo() {
                 modelo={modelo}
                 onModelo={setModelo}
                 ultimoCusto={ultimoCusto}
-                onBaixar={baixarQuadros}
+                onBaixar={baixarDevolutiva}
                 salvo={salvo}
                 onCampo={atualizarLance}
                 onRemoverMarcacao={removerMarcacao}
@@ -1177,9 +1160,14 @@ function LanceEditor({
           <Sparkles className="w-4 h-4" />
           {analisando ? 'Lendo o lance…' : lance.leitura_ia ? 'Ler de novo' : 'Ler com IA'}
         </Button>
-        <Button variant="ghost" onClick={onBaixar} disabled={baixando}>
+        <Button
+          variant="ghost"
+          onClick={onBaixar}
+          disabled={baixando || !temDesenho}
+          title={temDesenho ? undefined : 'Desenhe a decisão primeiro — é o desenho que vira a devolutiva'}
+        >
           <Download className="w-4 h-4" />
-          {baixando ? 'Gerando…' : temDesenho ? 'Baixar a devolutiva' : 'Baixar quadros'}
+          {baixando ? 'Gerando…' : 'Baixar a devolutiva'}
         </Button>
         <Button variant="ghost" onClick={onSalvar} disabled={!canEdit}>
           <Save className="w-4 h-4" /> Salvar
@@ -1187,17 +1175,10 @@ function LanceEditor({
         {salvo && <span className="text-xs text-green-500">{salvo}</span>}
       </div>
       <p className="text-xs text-faint -mt-2">
-        {temDesenho ? (
-          <>
-            <strong>Baixar a devolutiva</strong> gera o quadro com o seu desenho por cima, a legenda cheio/tracejado,
-            o veredito e a sua observação — é essa imagem que o menino olha e entende sozinho. Não usa IA, não custa.
-          </>
-        ) : (
-          <>
-            <strong>Baixar quadros</strong> gera a folha de quadros crus com o atleta circulado. Serve pra conferir se
-            o lance dá pra enxergar antes de pagar a leitura — não explica nada sozinha.{' '}
-            <strong className="text-soft">Desenhe a decisão</strong> e este botão passa a baixar a devolutiva.
-          </>
+        <strong>Baixar a devolutiva</strong> gera o quadro com o seu desenho por cima, a legenda cheio/tracejado, o
+        veredito e a sua observação — é essa imagem que o menino olha e entende sozinho. Não usa IA, não custa.
+        {!temDesenho && (
+          <> Fica disponível depois que você <strong className="text-soft">desenhar a decisão</strong> neste lance.</>
         )}
       </p>
 
