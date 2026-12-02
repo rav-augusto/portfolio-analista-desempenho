@@ -9,7 +9,7 @@ import { ArrowLeft, Save, Loader2, Download } from 'lucide-react'
 import { Card, Button, Select, Input, Textarea, Spinner } from '@/components/app'
 import { BarraFerramentas } from '@/components/desenho/BarraFerramentas'
 import { useDesenho } from '@/hooks/useDesenho'
-import { desenharForma, desenharCampo, CORES_DESENHO, type Forma, type FerramentaDesenho } from '@/lib/desenho'
+import { desenharForma, desenharCampo, desenharSelecao, CORES_DESENHO, type Forma, type FerramentaDesenho } from '@/lib/desenho'
 
 type Clube = { id: string; nome: string }
 
@@ -35,7 +35,7 @@ export function PranchetaEditor({ pranchetaId }: { pranchetaId?: string }) {
   const [ferramenta, setFerramenta] = useState<FerramentaDesenho>('ficha')
   const [cor, setCor] = useState(CORES_DESENHO[0])
 
-  const { previa, previaParcial, parcial, cancelarParcial, handlers } = useDesenho({
+  const { previa, previaParcial, parcial, selecionada, apagarSelecionada, cancelarParcial, handlers } = useDesenho({
     formas,
     onFormas: setFormas,
     ferramenta,
@@ -78,7 +78,10 @@ export function PranchetaEditor({ pranchetaId }: { pranchetaId?: string }) {
     for (const f of formas) desenharForma(ctx, f, canvas.width, canvas.height)
     if (previa) desenharForma(ctx, previa, canvas.width, canvas.height)
     if (previaParcial) desenharForma(ctx, previaParcial, canvas.width, canvas.height)
-  }, [formas, previa, previaParcial])
+    if (selecionada !== null && formas[selecionada]) {
+      desenharSelecao(ctx, formas[selecionada], canvas.width, canvas.height)
+    }
+  }, [formas, previa, previaParcial, selecionada])
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -185,6 +188,15 @@ export function PranchetaEditor({ pranchetaId }: { pranchetaId?: string }) {
 
       <div className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-4 sm:gap-6">
         <Card padding="sm">
+{selecionada !== null && (
+            <p className="text-xs text-brand -mt-1 mb-2">
+              Forma selecionada — arraste pra mover, ou{' '}
+              <button type="button" onClick={apagarSelecionada} className="underline hover:text-strong">
+                apague
+              </button>{' '}
+              (tecla Delete).
+            </p>
+          )}
           {parcial.length > 0 && (
             <p className="text-xs text-caution -mt-1 mb-2">
               Bloco com {parcial.length} ponto{parcial.length > 1 ? 's' : ''} — clique nos outros jogadores e feche

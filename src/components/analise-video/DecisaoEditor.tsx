@@ -5,7 +5,7 @@ import { useDesenho } from '@/hooks/useDesenho'
 import { cn } from '@/lib/utils/cn'
 import { BarraFerramentas } from '@/components/desenho/BarraFerramentas'
 import {
-  desenharForma, desenharEscurecimento, desenharLupas,
+  desenharForma, desenharEscurecimento, desenharLupas, desenharSelecao,
   type Forma, type FerramentaDesenho, type Camada,
 } from '@/lib/desenho'
 import { Badge } from '@/components/app'
@@ -45,7 +45,7 @@ export function DecisaoEditor({
   const [ferramenta, setFerramenta] = useState<FerramentaDesenho>('seta')
   const [cor, setCor] = useState('#ef4444')
 
-  const { previa, previaParcial, parcial, cancelarParcial, handlers } = useDesenho({
+  const { previa, previaParcial, parcial, selecionada, apagarSelecionada, cancelarParcial, handlers } = useDesenho({
     formas, onFormas, ferramenta, cor, camada, somenteLeitura,
   })
 
@@ -76,7 +76,10 @@ export function DecisaoEditor({
     const ordem = [...todas.filter(f => f.camada === 'alternativa'), ...todas.filter(f => f.camada !== 'alternativa')]
     for (const f of ordem) desenharForma(ctx, f, canvas.width, canvas.height)
     if (previaParcial) desenharForma(ctx, previaParcial, canvas.width, canvas.height)
-  }, [formas, previa, previaParcial])
+    if (selecionada !== null && formas[selecionada]) {
+      desenharSelecao(ctx, formas[selecionada], canvas.width, canvas.height)
+    }
+  }, [formas, previa, previaParcial, selecionada])
 
   useEffect(() => { if (pronto) redesenhar() }, [pronto, redesenhar])
 
@@ -119,6 +122,15 @@ export function DecisaoEditor({
             onDesfazer={() => onFormas(formas.slice(0, -1))}
             onLimpar={() => onFormas([])}
           />
+{selecionada !== null && (
+            <p className="text-xs text-brand -mt-1 mb-2">
+              Forma selecionada — arraste pra mover, ou{' '}
+              <button type="button" onClick={apagarSelecionada} className="underline hover:text-strong">
+                apague
+              </button>{' '}
+              (tecla Delete).
+            </p>
+          )}
           {parcial.length > 0 && (
             <p className="text-xs text-caution -mt-1">
               Bloco com {parcial.length} ponto{parcial.length > 1 ? 's' : ''} — clique nos outros jogadores e feche

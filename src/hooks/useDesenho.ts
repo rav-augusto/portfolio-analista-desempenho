@@ -1,8 +1,9 @@
 'use client'
 
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   FERRAMENTAS_ARRASTO, FERRAMENTAS_LIVRES, FERRAMENTAS_MULTIPONTO, achatamentoPorAltura,
+  acharForma, moverForma,
   type Forma, type FerramentaDesenho, type Camada, type Ponto,
 } from '@/lib/desenho'
 
@@ -37,6 +38,11 @@ export function useDesenho({
 }) {
   const [previa, setPrevia] = useState<Forma | null>(null)
   const [parcial, setParcial] = useState<Ponto[]>([])
+  const [selecionada, setSelecionada] = useState<number | null>(null)
+  // Arrasto de forma ja' existente. Guarda o ponto anterior pra mover
+  // por delta: mover pelo ponto absoluto faria a forma pular pro dedo
+  // na primeira mexida, em vez de acompanhar de onde ele pegou.
+  const movendo = useRef<{ i: number; ult: Ponto } | null>(null)
   // Caminho cru do arrasto: so' a seta curva usa, pra achar o quanto o
   // analista desviou da reta. Em ref porque muda a cada pointermove e
   // nao precisa repintar sozinho.
@@ -49,6 +55,34 @@ export function useDesenho({
       y: ((e.clientY - r.top) / r.height) * 100,
     }
   }
+
+  const apagarSelecionada = useCallback(() => {
+    if (selecionada === null) return
+    onFormas(formas.filter((_, i) => i !== selecionada))
+    setSelecionada(null)
+  }, [selecionada, formas, onFormas])
+
+  // Delete/Backspace apaga a forma selecionada. Ignora quando o foco
+  // esta' num campo de texto, senao apagar uma letra da observacao
+  // apagaria a seta junto.
+  useEffect(() => {
+    if (selecionada === null || somenteLeitura) return
+    const aoTeclar = (e: KeyboardEvent) => {
+      if (e.key !== 'Delete' && e.key !== 'Backspace') return
+      const alvo = e.target as HTMLElement | null
+      if (alvo && (alvo.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(alvo.tagName))) return
+      e.preventDefault()
+      apagarSelecionada()
+    }
+    window.addEventListener('keydown', aoTeclar)
+    return () => window.removeEventListener('keydown', aoTeclar)
+  }, [selecionada, somenteLeitura, apagarSelecionada])
+
+  // Selecao e' por indice: apagar ou desfazer embaralha a lista, e um
+  // indice velho apontaria pra outra forma.
+  useEffect(() => {
+    setSelecionada(prev => (prev !== null && prev >= formas.length ? null : prev))
+  }, [formas.length])
 
   /** Achatamento gravado na forma: 0 na visao de cima (vira circulo). */
   const ach = useCallback(
@@ -89,6 +123,17 @@ export function useDesenho({
   const aoApertar = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (somenteLeitura) return
     const p = ponto(e)
+
+    if (ferramenta === 'selecionar') {
+      const r = e.currentTarget.getBoundingClientRect()
+      const i = acharForma(formas, p, r.width, r.height)
+      setSelecionada(i >= 0 ? i : null)
+      if (i >= 0) {
+        e.currentTarget.setPointerCapture(e.pointerId)
+        movendo.current = { i, ult: p }
+      }
+      return
+    }
 
     if (ferramenta === 'texto') {
       const texto = window.prompt('Texto da anotação:')
@@ -143,6 +188,15 @@ export function useDesenho({
   }
 
   const aoMover = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (movendo.current) {
+      const p = ponto(e)
+      const { i, ult } = movendo.current
+      const dx = p.x - ult.x
+      const dy = p.y - ult.y
+      movendo.current = { i, ult: p }
+      onFormas(formas.map((f, k) => (k === i ? moverForma(f, dx, dy) : f)))
+      return
+    }
     if (!previa) return
     const p = ponto(e)
     if (previa.tipo === 'livre') {
@@ -158,6 +212,10 @@ export function useDesenho({
   }
 
   const aoSoltar = () => {
+    if (movendo.current) {
+      movendo.current = null
+      return
+    }
     const f = previa
     if (!f) return
     setPrevia(null)
@@ -189,6 +247,8 @@ export function useDesenho({
 
   return {
     previa,
+    selecionada,
+    apagarSelecionada,
     previaParcial,
     parcial,
     cancelarParcial,

@@ -5,7 +5,7 @@ import {
   ArrowUpRight, Spline, Waves, Footprints, Minus,
   Lightbulb, Disc, Route, Eye, Slash, Hexagon, Square, Circle, Target,
   UserRound, Type, Pencil, Search, X,
-  Undo2, Trash2,
+  Undo2, Trash2, MousePointer2,
 } from 'lucide-react'
 import {
   CORES_DESENHO, GRUPOS_FERRAMENTAS, FERRAMENTAS_PERSPECTIVA,
@@ -13,6 +13,7 @@ import {
 } from '@/lib/desenho'
 
 const ICONES: Record<FerramentaDesenho, React.ComponentType<{ className?: string }>> = {
+  selecionar: MousePointer2,
   seta: ArrowUpRight,
   setacurva: Spline,
   conducao: Waves,

@@ -49,6 +49,7 @@ export type Forma =
   | (Base & { tipo: 'bloqueio'; x1: number; y1: number; cor: string })
 
 export type FerramentaDesenho =
+  | 'selecionar'
   | 'seta' | 'setacurva' | 'conducao' | 'corrida' | 'linha'
   | 'holofote' | 'elipse' | 'corredor' | 'cone' | 'circulo' | 'area' | 'retangulo' | 'poligono' | 'linhacampo'
   | 'ficha' | 'texto' | 'livre' | 'lupa' | 'bloqueio'
@@ -87,6 +88,12 @@ export const GRUPOS_FERRAMENTAS: {
   titulo: string
   itens: { id: FerramentaDesenho; label: string; ajuda: string }[]
 }[] = [
+  {
+    titulo: 'Editar',
+    itens: [
+      { id: 'selecionar', label: 'Selecionar', ajuda: 'Clique numa forma pra mover ou apagar ela' },
+    ],
+  },
   {
     titulo: 'Movimento',
     itens: [
@@ -443,6 +450,141 @@ export function desenharForma(ctx: CanvasRenderingContext2D, f: Forma, w: number
     ctx.setLineDash([])
     desenharSeta(ctx, x2, y2, angulo, tamSeta)
   }
+}
+
+/** Pontos editaveis da forma, em % — os que o arrasto move. */
+export function pontosDaForma(f: Forma): Ponto[] {
+  if (f.tipo === 'livre' || f.tipo === 'poligono') return f.pontos
+  if (f.tipo === 'texto' || f.tipo === 'ficha' || f.tipo === 'bloqueio') return [{ x: f.x1, y: f.y1 }]
+  if (f.tipo === 'setacurva') return [{ x: f.x1, y: f.y1 }, { x: f.cx, y: f.cy }, { x: f.x2, y: f.y2 }]
+  return [{ x: f.x1, y: f.y1 }, { x: f.x2, y: f.y2 }]
+}
+
+/** Distancia em PIXEIS de um ponto ao segmento — % puro mentiria, porque
+ *  1% na horizontal e 1% na vertical nao medem o mesmo tanto de tela. */
+function distSegmento(p: Ponto, a: Ponto, b: Ponto, w: number, h: number): number {
+  const px = (p.x / 100) * w, py = (p.y / 100) * h
+  const ax = (a.x / 100) * w, ay = (a.y / 100) * h
+  const bx = (b.x / 100) * w, by = (b.y / 100) * h
+  const dx = bx - ax, dy = by - ay
+  const len2 = dx * dx + dy * dy
+  if (!len2) return Math.hypot(px - ax, py - ay)
+  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len2))
+  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy))
+}
+
+/**
+ * O clique pegou esta forma?
+ *
+ * Generoso de proposito: no celular o dedo cobre uns 40px, e errar a
+ * forma por 3px faz o analista achar que selecionar nao funciona. Quem
+ * desempata e' a ordem — acharForma() varre de tras pra frente, entao a
+ * ultima desenhada (a que esta' por cima) ganha.
+ */
+export function acertouForma(f: Forma, p: Ponto, w: number, h: number): boolean {
+  const folga = Math.max(14, w * 0.014)
+  const pts = pontosDaForma(f)
+  const centro = pts[0]
+
+  if (f.tipo === 'texto' || f.tipo === 'ficha' || f.tipo === 'bloqueio') {
+    const raio = f.tipo === 'ficha' ? Math.max(16, w * 0.032) : folga * 1.6
+    return Math.hypot(((p.x - centro.x) / 100) * w, ((p.y - centro.y) / 100) * h) <= raio + folga
+  }
+
+  if (f.tipo === 'livre' || f.tipo === 'poligono') {
+    for (let i = 1; i < pts.length; i++) {
+      if (distSegmento(p, pts[i - 1], pts[i], w, h) <= folga) return true
+    }
+    if (f.tipo === 'poligono' && pts.length > 2) {
+      if (distSegmento(p, pts[pts.length - 1], pts[0], w, h) <= folga) return true
+      // O bloco e' preenchido, entao clicar no meio dele tem que pegar:
+      // exigir a borda faria o analista achar que nao da' pra selecionar.
+      let dentro = false
+      for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+        const cruza = (pts[i].y > p.y) !== (pts[j].y > p.y)
+          && p.x < ((pts[j].x - pts[i].x) * (p.y - pts[i].y)) / (pts[j].y - pts[i].y) + pts[i].x
+        if (cruza) dentro = !dentro
+      }
+      return dentro
+    }
+    return false
+  }
+
+  if (f.tipo === 'circulo' || f.tipo === 'area' || f.tipo === 'lupa' || f.tipo === 'elipse' || f.tipo === 'holofote') {
+    const rx = Math.hypot(((f.x2 - f.x1) / 100) * w, ((f.y2 - f.y1) / 100) * h)
+    const ry = (f.tipo === 'elipse' || f.tipo === 'holofote') ? rx * ((f.ach as number) || 0.33) : rx
+    const dx = ((p.x - f.x1) / 100) * w
+    const dy = ((p.y - f.y1) / 100) * h
+    // Normaliza pela elipse: <=1 e' dentro. A folga vira um anel em volta.
+    const dentro = (dx * dx) / ((rx + folga) ** 2) + (dy * dy) / ((ry + folga) ** 2)
+    return dentro <= 1
+  }
+
+  if (f.tipo === 'retangulo') {
+    const x = (p.x / 100) * w, y = (p.y / 100) * h
+    const ax = (f.x1 / 100) * w, bx = (f.x2 / 100) * w
+    const ay = (f.y1 / 100) * h, by = (f.y2 / 100) * h
+    return x >= Math.min(ax, bx) - folga && x <= Math.max(ax, bx) + folga
+      && y >= Math.min(ay, by) - folga && y <= Math.max(ay, by) + folga
+  }
+
+  if (f.tipo === 'setacurva') {
+    // Amostra a curva: a corda reta passaria longe do traco desenhado.
+    let ant = pts[0]
+    for (let i = 1; i <= 12; i++) {
+      const t = i / 12
+      const u = 1 - t
+      const q = {
+        x: u * u * f.x1 + 2 * u * t * f.cx + t * t * f.x2,
+        y: u * u * f.y1 + 2 * u * t * f.cy + t * t * f.y2,
+      }
+      if (distSegmento(p, ant, q, w, h) <= folga) return true
+      ant = q
+    }
+    return false
+  }
+
+  // seta, linha, corrida, conducao, cone, corredor
+  return distSegmento(p, { x: f.x1, y: f.y1 }, { x: f.x2, y: f.y2 }, w, h) <= folga
+}
+
+/** Indice da forma clicada, da de cima pra de baixo. -1 se nenhuma. */
+export function acharForma(formas: Forma[], p: Ponto, w: number, h: number): number {
+  for (let i = formas.length - 1; i >= 0; i--) {
+    if (acertouForma(formas[i], p, w, h)) return i
+  }
+  return -1
+}
+
+/** Desloca a forma inteira em pontos percentuais. */
+export function moverForma(f: Forma, dx: number, dy: number): Forma {
+  if (f.tipo === 'livre' || f.tipo === 'poligono') {
+    return { ...f, pontos: f.pontos.map(q => ({ x: q.x + dx, y: q.y + dy })) }
+  }
+  if (f.tipo === 'texto' || f.tipo === 'ficha' || f.tipo === 'bloqueio') {
+    return { ...f, x1: f.x1 + dx, y1: f.y1 + dy }
+  }
+  if (f.tipo === 'setacurva') {
+    return { ...f, x1: f.x1 + dx, y1: f.y1 + dy, x2: f.x2 + dx, y2: f.y2 + dy, cx: f.cx + dx, cy: f.cy + dy }
+  }
+  return { ...f, x1: f.x1 + dx, y1: f.y1 + dy, x2: f.x2 + dx, y2: f.y2 + dy }
+}
+
+/** Alças brancas nos pontos da forma selecionada. */
+export function desenharSelecao(ctx: CanvasRenderingContext2D, f: Forma, w: number, h: number) {
+  const r = Math.max(5, w * 0.006)
+  ctx.save()
+  ctx.setLineDash([])
+  for (const q of pontosDaForma(f)) {
+    ctx.beginPath()
+    ctx.arc((q.x / 100) * w, (q.y / 100) * h, r, 0, Math.PI * 2)
+    ctx.fillStyle = '#ffffff'
+    ctx.fill()
+    ctx.lineWidth = Math.max(2, w * 0.002)
+    ctx.strokeStyle = '#0f172a'
+    ctx.stroke()
+  }
+  ctx.restore()
 }
 
 function corContrastante(hex: string): string {

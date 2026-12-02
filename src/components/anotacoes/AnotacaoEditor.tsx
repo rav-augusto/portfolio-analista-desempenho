@@ -9,7 +9,7 @@ import { ArrowLeft, Save, Loader2, Download, Upload, Camera } from 'lucide-react
 import { Card, Button, Select, Input, Textarea, Spinner } from '@/components/app'
 import { BarraFerramentas } from '@/components/desenho/BarraFerramentas'
 import { useDesenho } from '@/hooks/useDesenho'
-import { desenharForma, desenharEscurecimento, desenharLupas, CORES_DESENHO, type Forma, type FerramentaDesenho } from '@/lib/desenho'
+import { desenharForma, desenharEscurecimento, desenharLupas, desenharSelecao, CORES_DESENHO, type Forma, type FerramentaDesenho } from '@/lib/desenho'
 
 type Atleta = { id: string; nome: string; clubes: { nome: string } | { nome: string }[] | null }
 
@@ -38,7 +38,7 @@ export function AnotacaoEditor({ anotacaoId }: { anotacaoId?: string }) {
   const [ferramenta, setFerramenta] = useState<FerramentaDesenho>('seta')
   const [cor, setCor] = useState(CORES_DESENHO[0])
 
-  const { previa, previaParcial, parcial, cancelarParcial, handlers } = useDesenho({
+  const { previa, previaParcial, parcial, selecionada, apagarSelecionada, cancelarParcial, handlers } = useDesenho({
     formas,
     onFormas: setFormas,
     ferramenta,
@@ -94,7 +94,10 @@ export function AnotacaoEditor({ anotacaoId }: { anotacaoId?: string }) {
     for (const f of formas) desenharForma(ctx, f, canvas.width, canvas.height)
     if (previa) desenharForma(ctx, previa, canvas.width, canvas.height)
     if (previaParcial) desenharForma(ctx, previaParcial, canvas.width, canvas.height)
-  }, [formas, previa, previaParcial])
+    if (selecionada !== null && formas[selecionada]) {
+      desenharSelecao(ctx, formas[selecionada], canvas.width, canvas.height)
+    }
+  }, [formas, previa, previaParcial, selecionada])
 
   useEffect(() => {
     redesenhar()
@@ -270,6 +273,15 @@ export function AnotacaoEditor({ anotacaoId }: { anotacaoId?: string }) {
             </div>
           ) : (
             <>
+{selecionada !== null && (
+            <p className="text-xs text-brand -mt-1 mb-2">
+              Forma selecionada — arraste pra mover, ou{' '}
+              <button type="button" onClick={apagarSelecionada} className="underline hover:text-strong">
+                apague
+              </button>{' '}
+              (tecla Delete).
+            </p>
+          )}
           {parcial.length > 0 && (
             <p className="text-xs text-caution -mt-1 mb-2">
               Bloco com {parcial.length} ponto{parcial.length > 1 ? 's' : ''} — clique nos outros jogadores e feche
