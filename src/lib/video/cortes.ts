@@ -1,3 +1,7 @@
+import {
+  desenharForma, desenharEscurecimento, desenharLupas, type Forma,
+} from '@/lib/desenho'
+
 // Deteccao de corte e extracao de quadro, tudo no navegador.
 //
 // Por que aqui e nao no servidor: o video nao sai do aparelho. Um jogo
@@ -463,6 +467,156 @@ export async function montarFolhaDoLance(
     const seg = `${Math.floor(m.t / 60)}:${(m.t % 60).toFixed(1).padStart(4, '0')}`
     ctx.fillText(m.x >= 0 ? `${seg}  ← atleta no círculo` : seg, ESPACO, y + aq + 19)
     y += aq + RODAPE + ESPACO
+  }
+
+  return new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob(b => (b ? resolve(b) : reject(new Error('Falha ao gerar a imagem.'))), 'image/png')
+  })
+}
+
+
+/**
+ * Cartao da decisao: o quadro em que o analista desenhou, com o desenho
+ * por cima, o veredito e a observacao dele.
+ *
+ * E' a imagem que vai pro atleta e pro pai. A folha de quadros crus
+ * serve pra conferir o que a IA vai enxergar; ela nao explica nada
+ * sozinha. Quem explica e' o traco cheio ao lado do tracejado — "isso
+ * voce fez, isso estava aberto" —, e e' isso que um menino de 14 anos
+ * consegue olhar e entender sem ninguem narrar em cima.
+ */
+export async function montarCartaoDaDecisao(
+  video: HTMLVideoElement,
+  opts: {
+    t: number
+    formas: Forma[]
+    titulo: string
+    subtitulo?: string
+    decisao?: string | null
+    nota?: string | null
+    larguraQuadro?: number
+  }
+): Promise<Blob> {
+  const larguraQuadro = opts.larguraQuadro ?? 1280
+  const escala = Math.min(1, larguraQuadro / video.videoWidth)
+  const lq = Math.round(video.videoWidth * escala)
+  const aq = Math.round(video.videoHeight * escala)
+  const ESPACO = 16
+  const CABECALHO = 74
+
+  const temFeito = opts.formas.some(f => (f.camada ?? 'feito') === 'feito')
+  const temAlt = opts.formas.some(f => f.camada === 'alternativa')
+  const alturaLegenda = temFeito || temAlt ? 34 : 0
+
+  // Quebra a observacao antes de saber a altura final: o cartao cresce
+  // conforme o texto, senao a ultima linha sai cortada na borda.
+  const medidor = document.createElement('canvas').getContext('2d')
+  if (!medidor) throw new Error('Canvas 2D indisponível neste navegador.')
+  medidor.font = '17px system-ui, sans-serif'
+  const linhas: string[] = []
+  if (opts.nota?.trim()) {
+    let atual = ''
+    for (const palavra of opts.nota.trim().split(/\s+/)) {
+      const tentativa = atual ? atual + ' ' + palavra : palavra
+      if (medidor.measureText(tentativa).width > lq - 24 && atual) {
+        linhas.push(atual)
+        atual = palavra
+      } else {
+        atual = tentativa
+      }
+      if (linhas.length === 6) break
+    }
+    if (atual && linhas.length < 6) linhas.push(atual)
+  }
+  const alturaNota = linhas.length ? 14 + linhas.length * 24 : 0
+  const alturaDecisao = opts.decisao ? 40 : 0
+
+  const canvas = document.createElement('canvas')
+  canvas.width = lq + ESPACO * 2
+  canvas.height = CABECALHO + aq + alturaLegenda + alturaDecisao + alturaNota + ESPACO
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new Error('Canvas 2D indisponível neste navegador.')
+  ctx.imageSmoothingEnabled = true
+  ctx.imageSmoothingQuality = 'high'
+
+  ctx.fillStyle = '#0f172a'
+  ctx.fillRect(0, 0, canvas.width, canvas.height)
+
+  ctx.fillStyle = '#fb923c'
+  ctx.font = 'bold 26px system-ui, sans-serif'
+  ctx.fillText(opts.titulo, ESPACO, 34)
+  if (opts.subtitulo) {
+    ctx.fillStyle = '#94a3b8'
+    ctx.font = '16px system-ui, sans-serif'
+    ctx.fillText(opts.subtitulo, ESPACO, 58)
+  }
+
+  await irPara(video, opts.t)
+
+  // O desenho e' feito em coordenadas percentuais do quadro, entao um
+  // canvas proprio do tamanho do quadro e' o que faz holofote e lupa
+  // cairem no lugar certo; depois ele entra colado no cartao.
+  const quadro = document.createElement('canvas')
+  quadro.width = lq
+  quadro.height = aq
+  const qtx = quadro.getContext('2d')
+  if (!qtx) throw new Error('Canvas 2D indisponível neste navegador.')
+  qtx.imageSmoothingEnabled = true
+  qtx.imageSmoothingQuality = 'high'
+  qtx.drawImage(video, 0, 0, lq, aq)
+  desenharLupas(qtx, opts.formas, lq, aq)
+  desenharEscurecimento(qtx, opts.formas, lq, aq)
+  const ordem = [
+    ...opts.formas.filter(f => f.camada === 'alternativa'),
+    ...opts.formas.filter(f => f.camada !== 'alternativa'),
+  ]
+  for (const f of ordem) desenharForma(qtx, f, lq, aq)
+  ctx.drawImage(quadro, ESPACO, CABECALHO)
+
+  let y = CABECALHO + aq
+
+  if (alturaLegenda) {
+    y += 23
+    let x = ESPACO
+    const chave = (tracejado: boolean, rotulo: string) => {
+      ctx.strokeStyle = '#e2e8f0'
+      ctx.lineWidth = 3
+      ctx.setLineDash(tracejado ? [9, 7] : [])
+      ctx.beginPath()
+      ctx.moveTo(x, y - 5)
+      ctx.lineTo(x + 38, y - 5)
+      ctx.stroke()
+      ctx.setLineDash([])
+      ctx.fillStyle = '#cbd5e1'
+      ctx.font = '16px system-ui, sans-serif'
+      ctx.fillText(rotulo, x + 46, y)
+      x += 46 + ctx.measureText(rotulo).width + 28
+    }
+    if (temFeito) chave(false, 'O que ele fez')
+    if (temAlt) chave(true, 'O que daria pra fazer')
+    y += 11
+  }
+
+  if (opts.decisao) {
+    y += 28
+    ctx.fillStyle = '#94a3b8'
+    ctx.font = '16px system-ui, sans-serif'
+    ctx.fillText('A escolha dele neste lance:', ESPACO, y)
+    const desloc = ctx.measureText('A escolha dele neste lance:').width + 10
+    ctx.fillStyle = '#f59e0b'
+    ctx.font = 'bold 18px system-ui, sans-serif'
+    ctx.fillText(opts.decisao, ESPACO + desloc, y)
+    y += 12
+  }
+
+  if (linhas.length) {
+    y += 26
+    ctx.fillStyle = '#e2e8f0'
+    ctx.font = '17px system-ui, sans-serif'
+    for (const linha of linhas) {
+      ctx.fillText(linha, ESPACO, y)
+      y += 24
+    }
   }
 
   return new Promise<Blob>((resolve, reject) => {

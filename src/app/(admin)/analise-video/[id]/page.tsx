@@ -8,6 +8,7 @@ import { obterBenchmark } from '@/lib/stats/benchmark'
 import { DIMS_20 } from '@/lib/stats/benchmark'
 import {
   detectarCortes, segmentar, extrairQuadro, extrairQuadroComMarca, extrairRecorte, montarFolhaDoLance,
+  montarCartaoDaDecisao,
   type ProgressoCortes, type Sensibilidade,
 } from '@/lib/video/cortes'
 import {
@@ -15,7 +16,7 @@ import {
   type LeituraLance, type TipoLance, type ChaveModelo, type UsoLeitura,
 } from '@/lib/stats/ia-video'
 import { Fechamento } from '@/components/analise-video/Fechamento'
-import { DecisaoEditor, type Decisao } from '@/components/analise-video/DecisaoEditor'
+import { DecisaoEditor, DECISOES, type Decisao } from '@/components/analise-video/DecisaoEditor'
 import { NotasDoLance, PainelAoVivo, type NotaAnalista } from '@/components/analise-video/NotasDoLance'
 import { agregar } from '@/lib/stats/agregacao'
 import type { Forma } from '@/lib/desenho'
@@ -428,7 +429,15 @@ export default function EditorAnaliseVideo() {
     }
   }
 
-  /** Baixa os quadros do lance numa folha so'. Nao chama a IA, nao custa. */
+  /**
+   * Baixa a imagem do lance. Nao chama a IA, nao custa.
+   *
+   * Com desenho, sai o cartao da decisao — e' a imagem que explica
+   * alguma coisa pro atleta. Sem desenho, cai na folha de quadros crus,
+   * que serve pra outra coisa: conferir se o lance da' pra enxergar
+   * antes de pagar a leitura. Botao unico porque sao o mesmo gesto
+   * ("me da' essa jogada em imagem") em dois momentos do trabalho.
+   */
   const baixarQuadros = async () => {
     const v = videoRef.current
     if (!v || !lance || !analise) return
@@ -436,19 +445,37 @@ export default function EditorAnaliseVideo() {
     setBaixando(true)
     const eraPausado = v.paused
     v.pause()
+    const subtitulo = [
+      atleta?.nome,
+      analise.posicao,
+      analise.categoria,
+      analise.adversario ? `x ${analise.adversario}` : null,
+      TIPOS.find(t => t.v === lance.tipo)?.label,
+    ].filter(Boolean).join(' · ')
     try {
+      if (lance.desenho?.formas.length) {
+        const cartao = await montarCartaoDaDecisao(v, {
+          t: lance.desenho.t,
+          formas: lance.desenho.formas,
+          titulo: `Lance ${lance.ordem} · ${mmss(lance.inicio_s)} – ${mmss(lance.fim_s)}`,
+          subtitulo,
+          decisao: DECISOES.find(d => d.v === lance.decisao)?.label ?? null,
+          nota: lance.leitura_analista,
+        })
+        const urlCartao = URL.createObjectURL(cartao)
+        const linkCartao = document.createElement('a')
+        linkCartao.href = urlCartao
+        linkCartao.download = `devolutiva-lance-${String(lance.ordem).padStart(2, '0')}.png`
+        linkCartao.click()
+        URL.revokeObjectURL(urlCartao)
+        return
+      }
       const blob = await montarFolhaDoLance(v, {
         marcacoes: lance.marcacoes,
         inicio: lance.inicio_s,
         fim: lance.fim_s,
         titulo: `Lance ${lance.ordem} · ${mmss(lance.inicio_s)} – ${mmss(lance.fim_s)}`,
-        subtitulo: [
-          atleta?.nome,
-          analise.posicao,
-          analise.categoria,
-          analise.adversario ? `x ${analise.adversario}` : null,
-          TIPOS.find(t => t.v === lance.tipo)?.label,
-        ].filter(Boolean).join(' · '),
+        subtitulo,
       })
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
@@ -457,7 +484,7 @@ export default function EditorAnaliseVideo() {
       a.click()
       URL.revokeObjectURL(url)
     } catch (e) {
-      setErro(e instanceof Error ? e.message : 'Falha ao gerar os quadros.')
+      setErro(e instanceof Error ? e.message : 'Falha ao gerar a imagem.')
     } finally {
       setBaixando(false)
       if (!eraPausado) void v.play()
@@ -1062,6 +1089,9 @@ function LanceEditor({
   onAnalisar: () => void
   onSalvar: () => void
 }) {
+  // Com desenho o botao baixa a devolutiva; sem desenho, a folha de
+  // quadros crus. Sao usos diferentes do mesmo gesto, nao dois botoes.
+  const temDesenho = !!lance.desenho?.formas.length
   return (
     <Card className="p-3 sm:p-4 space-y-4">
       <div className="flex flex-wrap items-end gap-3">
@@ -1149,7 +1179,7 @@ function LanceEditor({
         </Button>
         <Button variant="ghost" onClick={onBaixar} disabled={baixando}>
           <Download className="w-4 h-4" />
-          {baixando ? 'Gerando…' : 'Baixar quadros'}
+          {baixando ? 'Gerando…' : temDesenho ? 'Baixar a devolutiva' : 'Baixar quadros'}
         </Button>
         <Button variant="ghost" onClick={onSalvar} disabled={!canEdit}>
           <Save className="w-4 h-4" /> Salvar
@@ -1157,8 +1187,18 @@ function LanceEditor({
         {salvo && <span className="text-xs text-green-500">{salvo}</span>}
       </div>
       <p className="text-xs text-faint -mt-2">
-        <strong>Baixar quadros</strong> não usa a IA e não custa nada: gera uma imagem com os quadros do lance e o
-        atleta já circulado, pra você levar a leitura pra onde quiser.
+        {temDesenho ? (
+          <>
+            <strong>Baixar a devolutiva</strong> gera o quadro com o seu desenho por cima, a legenda cheio/tracejado,
+            o veredito e a sua observação — é essa imagem que o menino olha e entende sozinho. Não usa IA, não custa.
+          </>
+        ) : (
+          <>
+            <strong>Baixar quadros</strong> gera a folha de quadros crus com o atleta circulado. Serve pra conferir se
+            o lance dá pra enxergar antes de pagar a leitura — não explica nada sozinha.{' '}
+            <strong className="text-soft">Desenhe a decisão</strong> e este botão passa a baixar a devolutiva.
+          </>
+        )}
       </p>
 
       {lance.leitura_ia && (
