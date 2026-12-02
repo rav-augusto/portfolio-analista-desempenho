@@ -8,7 +8,8 @@ import { useUser } from '@/hooks/useUser'
 import { ArrowLeft, Save, Loader2, Download } from 'lucide-react'
 import { Card, Button, Select, Input, Textarea, Spinner } from '@/components/app'
 import { BarraFerramentas } from '@/components/desenho/BarraFerramentas'
-import { desenharForma, desenharCampo, CORES_DESENHO, FERRAMENTAS_ARRASTO, type Forma, type FerramentaDesenho } from '@/lib/desenho'
+import { useDesenho } from '@/hooks/useDesenho'
+import { desenharForma, desenharCampo, CORES_DESENHO, type Forma, type FerramentaDesenho } from '@/lib/desenho'
 
 type Clube = { id: string; nome: string }
 
@@ -31,9 +32,19 @@ export function PranchetaEditor({ pranchetaId }: { pranchetaId?: string }) {
   const [observacoes, setObservacoes] = useState('')
 
   const [formas, setFormas] = useState<Forma[]>([])
-  const [emProgresso, setEmProgresso] = useState<Forma | null>(null)
   const [ferramenta, setFerramenta] = useState<FerramentaDesenho>('ficha')
   const [cor, setCor] = useState(CORES_DESENHO[0])
+
+  const { previa, previaParcial, parcial, cancelarParcial, handlers } = useDesenho({
+    formas,
+    onFormas: setFormas,
+    ferramenta,
+    cor,
+    perspectiva: false,
+    // Aqui o numero so' diferencia um boneco do outro, nao e' a camisa
+    // de ninguem — perguntar a cada ficha travaria o desenho.
+    proximoNumero: () => formas.filter(f => f.tipo === 'ficha' && f.cor === cor).length + 1,
+  })
 
   const canvasRef = useRef<HTMLCanvasElement>(null)
 
@@ -65,8 +76,9 @@ export function PranchetaEditor({ pranchetaId }: { pranchetaId?: string }) {
     if (!ctx) return
     desenharCampo(ctx, canvas.width, canvas.height)
     for (const f of formas) desenharForma(ctx, f, canvas.width, canvas.height)
-    if (emProgresso) desenharForma(ctx, emProgresso, canvas.width, canvas.height)
-  }, [formas, emProgresso])
+    if (previa) desenharForma(ctx, previa, canvas.width, canvas.height)
+    if (previaParcial) desenharForma(ctx, previaParcial, canvas.width, canvas.height)
+  }, [formas, previa, previaParcial])
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -76,43 +88,6 @@ export function PranchetaEditor({ pranchetaId }: { pranchetaId?: string }) {
     }
     redesenhar()
   }, [redesenhar])
-
-  const paraPercentual = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const rect = canvasRef.current!.getBoundingClientRect()
-    return {
-      x: ((e.clientX - rect.left) / rect.width) * 100,
-      y: ((e.clientY - rect.top) / rect.height) * 100,
-    }
-  }
-
-  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    e.preventDefault()
-    const { x, y } = paraPercentual(e)
-    if (ferramenta === 'texto') {
-      const texto = window.prompt('Texto:')
-      if (texto && texto.trim()) setFormas(prev => [...prev, { tipo: 'texto', x1: x, y1: y, texto: texto.trim(), cor }])
-      return
-    }
-    if (ferramenta === 'ficha') {
-      const numero = formas.filter(f => f.tipo === 'ficha' && f.cor === cor).length + 1
-      setFormas(prev => [...prev, { tipo: 'ficha', x1: x, y1: y, numero, cor }])
-      return
-    }
-    setEmProgresso({ tipo: ferramenta, x1: x, y1: y, x2: x, y2: y, cor })
-  }
-
-  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!emProgresso) return
-    const { x, y } = paraPercentual(e)
-    setEmProgresso(prev => (prev && FERRAMENTAS_ARRASTO.has(prev.tipo) ? { ...prev, x2: x, y2: y } : prev))
-  }
-
-  const handlePointerUp = () => {
-    if (emProgresso) {
-      setFormas(prev => [...prev, emProgresso])
-      setEmProgresso(null)
-    }
-  }
 
   const desfazer = () => setFormas(prev => prev.slice(0, -1))
   const limparTudo = () => setFormas([])
@@ -210,7 +185,15 @@ export function PranchetaEditor({ pranchetaId }: { pranchetaId?: string }) {
 
       <div className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-4 sm:gap-6">
         <Card padding="sm">
+          {parcial.length > 0 && (
+            <p className="text-xs text-caution -mt-1 mb-2">
+              Bloco com {parcial.length} ponto{parcial.length > 1 ? 's' : ''} — clique nos outros jogadores e feche
+              no primeiro ponto (ou dê dois cliques).{' '}
+              <button type="button" onClick={cancelarParcial} className="underline hover:text-strong">cancelar</button>
+            </p>
+          )}
           <BarraFerramentas
+            perspectiva={false}
             ferramenta={ferramenta}
             onFerramenta={setFerramenta}
             cor={cor}
@@ -222,9 +205,7 @@ export function PranchetaEditor({ pranchetaId }: { pranchetaId?: string }) {
           <div className="w-full overflow-hidden rounded-xl border border-line" style={{ maxWidth: 520, margin: '0 auto' }}>
             <canvas
               ref={canvasRef}
-              onPointerDown={handlePointerDown}
-              onPointerMove={handlePointerMove}
-              onPointerUp={handlePointerUp}
+              {...handlers}
               className="w-full h-auto touch-none cursor-crosshair"
             />
           </div>

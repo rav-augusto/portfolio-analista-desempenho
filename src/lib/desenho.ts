@@ -1,6 +1,7 @@
-// Motor de desenho compartilhado entre Anotacoes Taticas (em cima de foto/video)
-// e Prancheta Tatica (campo em branco). Coordenadas de formas sao sempre
-// percentuais (0-100) do tamanho do canvas, pra funcionar em qualquer resolucao.
+// Motor de desenho compartilhado entre Anotacoes Taticas (em cima de foto/video),
+// Analise de Decisao (quadro do lance) e Prancheta Tatica (campo em branco).
+// Coordenadas de formas sao sempre percentuais (0-100) do tamanho do canvas,
+// pra funcionar em qualquer resolucao.
 
 /**
  * Camada da forma na analise de decisao.
@@ -13,20 +14,114 @@
  */
 export type Camada = 'feito' | 'alternativa'
 
+export type Ponto = { x: number; y: number }
+
 type Base = { camada?: Camada }
 
+/**
+ * `ach` e' o achatamento da elipse: quanto ela "deita" no gramado. Fica
+ * gravado na forma, e nao calculado na hora de desenhar, porque a mesma
+ * forma e' reaberta na Prancheta (visao de cima, sem perspectiva) e num
+ * quadro de video (camera na lateral) — o desenho tem que voltar igual
+ * ao que o analista viu quando desenhou.
+ */
+type Reta = Base & { x1: number; y1: number; x2: number; y2: number; cor: string }
+
 export type Forma =
-  | (Base & { tipo: 'seta' | 'linha' | 'corrida' | 'conducao' | 'circulo' | 'area'; x1: number; y1: number; x2: number; y2: number; cor: string })
+  | (Reta & { tipo: 'seta' })
+  | (Reta & { tipo: 'linha' })
+  | (Reta & { tipo: 'corrida' })
+  | (Reta & { tipo: 'conducao' })
+  | (Reta & { tipo: 'circulo' })
+  | (Reta & { tipo: 'area' })
+  | (Reta & { tipo: 'retangulo' })
+  | (Reta & { tipo: 'linhacampo' })
+  | (Reta & { tipo: 'cone' })
+  | (Reta & { tipo: 'lupa' })
+  | (Reta & { tipo: 'setacurva'; cx: number; cy: number })
+  | (Reta & { tipo: 'elipse'; ach: number })
+  | (Reta & { tipo: 'holofote'; ach: number })
+  | (Reta & { tipo: 'corredor'; ach: number })
+  | (Base & { tipo: 'livre'; pontos: Ponto[]; cor: string })
+  | (Base & { tipo: 'poligono'; pontos: Ponto[]; cor: string })
   | (Base & { tipo: 'texto'; x1: number; y1: number; texto: string; cor: string })
   | (Base & { tipo: 'ficha'; x1: number; y1: number; numero: number; cor: string })
+  | (Base & { tipo: 'bloqueio'; x1: number; y1: number; cor: string })
 
-export type FerramentaDesenho = 'seta' | 'conducao' | 'corrida' | 'linha' | 'circulo' | 'area' | 'texto' | 'ficha'
+export type FerramentaDesenho =
+  | 'seta' | 'setacurva' | 'conducao' | 'corrida' | 'linha'
+  | 'holofote' | 'elipse' | 'corredor' | 'cone' | 'circulo' | 'area' | 'retangulo' | 'poligono' | 'linhacampo'
+  | 'ficha' | 'texto' | 'livre' | 'lupa' | 'bloqueio'
 
 export const CORES_DESENHO = ['#ef4444', '#eab308', '#3b82f6', '#ffffff', '#22c55e', '#a855f7']
 
-// Ferramentas que sao criadas arrastando (ponto inicial -> ponto final).
-// "ficha" e "texto" sao criadas com um unico clique/toque.
-export const FERRAMENTAS_ARRASTO = new Set<FerramentaDesenho>(['seta', 'conducao', 'corrida', 'linha', 'circulo', 'area'])
+/** Criadas arrastando: ponto inicial -> ponto final. */
+export const FERRAMENTAS_ARRASTO = new Set<FerramentaDesenho>([
+  'seta', 'setacurva', 'conducao', 'corrida', 'linha',
+  'holofote', 'elipse', 'corredor', 'cone', 'circulo', 'area', 'retangulo', 'linhacampo', 'lupa',
+])
+
+/** Criadas com o dedo/mouse apertado, gravando o caminho inteiro. */
+export const FERRAMENTAS_LIVRES = new Set<FerramentaDesenho>(['livre'])
+
+/** Criadas com varios cliques; fecham no duplo-clique ou perto do 1o ponto. */
+export const FERRAMENTAS_MULTIPONTO = new Set<FerramentaDesenho>(['poligono'])
+
+/** So' fazem sentido em imagem com perspectiva (foto/quadro de video). */
+export const FERRAMENTAS_PERSPECTIVA = new Set<FerramentaDesenho>(['holofote', 'elipse', 'corredor', 'lupa'])
+
+/**
+ * Quanto a elipse deita no chao, pela altura dela no quadro. Em cima do
+ * quadro esta' o fundo do campo (longe da camera), onde um circulo
+ * pintado no gramado aparece quase como um risco; embaixo, perto da
+ * camera, ele abre. Sem isso o "destaque" vira uma bola flutuando na
+ * frente do menino em vez de uma marca pintada no gramado — que e'
+ * exatamente o que separa a imagem de analise do rabisco no WhatsApp.
+ */
+export function achatamentoPorAltura(yPct: number): number {
+  const t = Math.min(1, Math.max(0, yPct / 100))
+  return 0.18 + 0.30 * t
+}
+
+export const GRUPOS_FERRAMENTAS: {
+  titulo: string
+  itens: { id: FerramentaDesenho; label: string; ajuda: string }[]
+}[] = [
+  {
+    titulo: 'Movimento',
+    itens: [
+      { id: 'seta', label: 'Passe', ajuda: 'Bola saindo de um pé e chegando no outro' },
+      { id: 'setacurva', label: 'Passe curvo', ajuda: 'Passe que contorna o marcador — arraste fazendo a curva' },
+      { id: 'conducao', label: 'Condução', ajuda: 'Jogador levando a bola no pé' },
+      { id: 'corrida', label: 'Corrida', ajuda: 'Jogador correndo sem a bola' },
+      { id: 'linha', label: 'Linha', ajuda: 'Liga dois pontos, sem direção' },
+    ],
+  },
+  {
+    titulo: 'Espaço',
+    itens: [
+      { id: 'holofote', label: 'Holofote', ajuda: 'Acende o jogador e escurece o resto do quadro' },
+      { id: 'elipse', label: 'Destaque no chão', ajuda: 'Marca deitada no gramado, embaixo do jogador' },
+      { id: 'corredor', label: 'Corredor', ajuda: 'A faixa de grama por onde a bola podia passar' },
+      { id: 'cone', label: 'Campo de visão', ajuda: 'O que ele enxergava — e o que ficou nas costas' },
+      { id: 'linhacampo', label: 'Linha de campo', ajuda: 'Última linha / impedimento: atravessa o quadro inteiro' },
+      { id: 'poligono', label: 'Bloco', ajuda: 'Liga vários jogadores: o triângulo, a linha de 4, o bloco' },
+      { id: 'retangulo', label: 'Retângulo', ajuda: 'Zona reta' },
+      { id: 'circulo', label: 'Círculo', ajuda: 'Círculo reto, sem perspectiva — bom pra bola no alto' },
+      { id: 'area', label: 'Área cheia', ajuda: 'Mancha preenchida' },
+    ],
+  },
+  {
+    titulo: 'Marcas',
+    itens: [
+      { id: 'ficha', label: 'Jogador', ajuda: 'Ficha redonda com o número' },
+      { id: 'texto', label: 'Texto', ajuda: 'Escreve por cima' },
+      { id: 'livre', label: 'Livre', ajuda: 'Caneta: rabisca à mão' },
+      { id: 'lupa', label: 'Lupa', ajuda: 'Aproxima um pedaço do quadro, pra enxergar no celular' },
+      { id: 'bloqueio', label: 'Fechado', ajuda: 'X: essa opção estava fechada' },
+    ],
+  },
+]
 
 function desenharSeta(ctx: CanvasRenderingContext2D, x2: number, y2: number, angulo: number, tamanho: number) {
   ctx.beginPath()
@@ -56,20 +151,100 @@ function desenharLinhaOndulada(ctx: CanvasRenderingContext2D, x1: number, y1: nu
   ctx.stroke()
 }
 
+/**
+ * Escurece tudo que estiver fora dos holofotes, num passe so'. Tem que
+ * ser uma camada unica: dois holofotes desenhados um de cada vez
+ * pintariam sombra por cima do outro, e o segundo jogador acabaria no
+ * escuro. Chamar logo depois da imagem de fundo, antes das formas.
+ */
+export function desenharEscurecimento(ctx: CanvasRenderingContext2D, formas: Forma[], w: number, h: number) {
+  const focos = formas.filter((f): f is Extract<Forma, { tipo: 'holofote' }> => f.tipo === 'holofote')
+  if (!focos.length) return
+  ctx.save()
+  ctx.beginPath()
+  ctx.rect(0, 0, w, h)
+  for (const f of focos) {
+    const cx = (f.x1 / 100) * w
+    const cy = (f.y1 / 100) * h
+    const rx = Math.hypot(((f.x2 - f.x1) / 100) * w, ((f.y2 - f.y1) / 100) * h) || 1
+    // sentido anti-horario = buraco na camada, pela regra nonzero
+    ctx.ellipse(cx, cy, rx, rx * (f.ach || 0.33), 0, 0, Math.PI * 2, true)
+  }
+  ctx.fillStyle = 'rgba(0,0,0,0.62)'
+  ctx.fill()
+  ctx.restore()
+}
+
+/**
+ * Redesenha pedacos ampliados do quadro. Separado das outras formas e
+ * chamado antes delas porque le' de volta o proprio canvas: se rodasse
+ * no meio do laco, a lupa ampliaria as setas ja' desenhadas junto com o
+ * gramado.
+ */
+export function desenharLupas(ctx: CanvasRenderingContext2D, formas: Forma[], w: number, h: number) {
+  const lupas = formas.filter((f): f is Extract<Forma, { tipo: 'lupa' }> => f.tipo === 'lupa')
+  if (!lupas.length) return
+  const AUMENTO = 2.3
+  for (const f of lupas) {
+    const cx = (f.x1 / 100) * w
+    const cy = (f.y1 / 100) * h
+    const r = Math.hypot(((f.x2 - f.x1) / 100) * w, ((f.y2 - f.y1) / 100) * h)
+    if (r < 6) continue
+    ctx.save()
+    ctx.beginPath()
+    ctx.arc(cx, cy, r, 0, Math.PI * 2)
+    ctx.clip()
+    const lado = (r * 2) / AUMENTO
+    ctx.drawImage(ctx.canvas, cx - lado / 2, cy - lado / 2, lado, lado, cx - r, cy - r, r * 2, r * 2)
+    ctx.restore()
+    ctx.beginPath()
+    ctx.arc(cx, cy, r, 0, Math.PI * 2)
+    ctx.lineWidth = Math.max(3, w * 0.005)
+    ctx.strokeStyle = f.cor
+    ctx.setLineDash([])
+    ctx.stroke()
+  }
+}
+
 export function desenharForma(ctx: CanvasRenderingContext2D, f: Forma, w: number, h: number) {
-  const x1 = (f.x1 / 100) * w
-  const y1 = (f.y1 / 100) * h
+  // Ja' desenhada em passe proprio, antes de todas as outras.
+  if (f.tipo === 'lupa') return
+
   // A alternativa e' o que NAO aconteceu, entao o traco e' aberto. Vale
   // para toda forma, inclusive circulo e area — e' o que deixa claro,
   // sem legenda, que aquele companheiro estava livre mas nao recebeu.
   const alt = f.camada === 'alternativa'
   const tracoAlt = [Math.max(9, w * 0.014), Math.max(7, w * 0.011)]
-  ctx.lineWidth = Math.max(3, w * 0.005)
+  const grosso = Math.max(3, w * 0.005)
+  ctx.lineWidth = grosso
   ctx.lineCap = 'round'
   ctx.lineJoin = 'round'
   ctx.setLineDash(alt ? tracoAlt : [])
   ctx.strokeStyle = f.cor
   ctx.fillStyle = f.cor
+  ctx.globalAlpha = 1
+
+  if (f.tipo === 'livre' || f.tipo === 'poligono') {
+    if (f.pontos.length < 2) return
+    ctx.beginPath()
+    f.pontos.forEach((p, i) => {
+      const px = (p.x / 100) * w
+      const py = (p.y / 100) * h
+      if (i === 0) ctx.moveTo(px, py)
+      else ctx.lineTo(px, py)
+    })
+    if (f.tipo === 'poligono') {
+      ctx.closePath()
+      ctx.globalAlpha = 0.18
+      ctx.fill()
+      ctx.globalAlpha = 1
+    }
+    ctx.stroke()
+    return
+  }
+
+  const x1 = (f.x1 / 100) * w
+  const y1 = (f.y1 / 100) * h
 
   if (f.tipo === 'texto') {
     const tamanhoFonte = Math.max(18, w * 0.028)
@@ -85,6 +260,7 @@ export function desenharForma(ctx: CanvasRenderingContext2D, f: Forma, w: number
 
   if (f.tipo === 'ficha') {
     const raio = Math.max(16, w * 0.032)
+    ctx.setLineDash([])
     ctx.beginPath()
     ctx.arc(x1, y1, raio, 0, Math.PI * 2)
     ctx.fillStyle = f.cor
@@ -92,8 +268,7 @@ export function desenharForma(ctx: CanvasRenderingContext2D, f: Forma, w: number
     ctx.lineWidth = Math.max(2, w * 0.003)
     ctx.strokeStyle = '#ffffff'
     ctx.stroke()
-    const corTexto = corContrastante(f.cor)
-    ctx.fillStyle = corTexto
+    ctx.fillStyle = corContrastante(f.cor)
     ctx.font = `bold ${raio}px system-ui, sans-serif`
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
@@ -103,8 +278,104 @@ export function desenharForma(ctx: CanvasRenderingContext2D, f: Forma, w: number
     return
   }
 
+  if (f.tipo === 'bloqueio') {
+    const r = Math.max(14, w * 0.024)
+    ctx.setLineDash([])
+    ctx.lineWidth = Math.max(4, w * 0.007)
+    ctx.beginPath()
+    ctx.moveTo(x1 - r, y1 - r)
+    ctx.lineTo(x1 + r, y1 + r)
+    ctx.moveTo(x1 + r, y1 - r)
+    ctx.lineTo(x1 - r, y1 + r)
+    ctx.stroke()
+    return
+  }
+
   const x2 = (f.x2 / 100) * w
   const y2 = (f.y2 / 100) * h
+
+  if (f.tipo === 'elipse' || f.tipo === 'holofote') {
+    const rx = Math.hypot(x2 - x1, y2 - y1)
+    // Sombra escura por baixo: sem ela a elipse clara some no gramado
+    // batido de sol, que e' quando os jogos de base acontecem.
+    ctx.save()
+    ctx.shadowColor = 'rgba(0,0,0,0.75)'
+    ctx.shadowBlur = grosso * 2
+    ctx.beginPath()
+    ctx.ellipse(x1, y1, rx, rx * (f.ach || 0.33), 0, 0, Math.PI * 2)
+    ctx.stroke()
+    ctx.restore()
+    return
+  }
+
+  if (f.tipo === 'corredor') {
+    const dx = x2 - x1
+    const dy = y2 - y1
+    const comprimento = Math.hypot(dx, dy) || 1
+    const nx = -dy / comprimento
+    const ny = dx / comprimento
+    // A faixa abre na direcao da camera: cada ponta tem meia-largura
+    // proporcional a' perspectiva da altura em que ela esta'.
+    const base = comprimento * 0.17
+    const ha = base * (0.45 + 1.1 * (f.ach || 0.33))
+    const hb = base * (0.45 + 1.1 * achatamentoPorAltura(f.y2))
+    ctx.beginPath()
+    ctx.moveTo(x1 + nx * ha, y1 + ny * ha)
+    ctx.lineTo(x2 + nx * hb, y2 + ny * hb)
+    ctx.lineTo(x2 - nx * hb, y2 - ny * hb)
+    ctx.lineTo(x1 - nx * ha, y1 - ny * ha)
+    ctx.closePath()
+    ctx.globalAlpha = 0.22
+    ctx.fill()
+    ctx.globalAlpha = 1
+    ctx.stroke()
+    return
+  }
+
+  if (f.tipo === 'cone') {
+    const ang = Math.atan2(y2 - y1, x2 - x1)
+    const raio = Math.hypot(x2 - x1, y2 - y1)
+    const abertura = Math.PI / 5.2
+    ctx.beginPath()
+    ctx.moveTo(x1, y1)
+    ctx.arc(x1, y1, raio, ang - abertura, ang + abertura)
+    ctx.closePath()
+    ctx.globalAlpha = 0.2
+    ctx.fill()
+    ctx.globalAlpha = 1
+    ctx.stroke()
+    return
+  }
+
+  if (f.tipo === 'retangulo') {
+    ctx.beginPath()
+    ctx.rect(Math.min(x1, x2), Math.min(y1, y2), Math.abs(x2 - x1), Math.abs(y2 - y1))
+    ctx.stroke()
+    return
+  }
+
+  if (f.tipo === 'linhacampo') {
+    // Atravessa o quadro inteiro: a linha de impedimento nao comeca nem
+    // acaba onde o analista soltou o dedo.
+    const dx = x2 - x1
+    const dy = y2 - y1
+    ctx.save()
+    ctx.shadowColor = 'rgba(0,0,0,0.75)'
+    ctx.shadowBlur = grosso * 2
+    ctx.beginPath()
+    if (Math.abs(dx) >= Math.abs(dy)) {
+      const m = dy / (dx || 1e-6)
+      ctx.moveTo(0, y1 - x1 * m)
+      ctx.lineTo(w, y1 + (w - x1) * m)
+    } else {
+      const m = dx / (dy || 1e-6)
+      ctx.moveTo(x1 - y1 * m, 0)
+      ctx.lineTo(x1 + (h - y1) * m, h)
+    }
+    ctx.stroke()
+    ctx.restore()
+    return
+  }
 
   if (f.tipo === 'circulo') {
     const raio = Math.hypot(x2 - x1, y2 - y1)
@@ -127,8 +398,23 @@ export function desenharForma(ctx: CanvasRenderingContext2D, f: Forma, w: number
     return
   }
 
-  const angulo = Math.atan2(y2 - y1, x2 - x1)
   const tamSeta = Math.max(16, w * 0.022)
+
+  if (f.tipo === 'setacurva') {
+    const cx = (f.cx / 100) * w
+    const cy = (f.cy / 100) * h
+    ctx.beginPath()
+    ctx.moveTo(x1, y1)
+    ctx.quadraticCurveTo(cx, cy, x2, y2)
+    ctx.stroke()
+    // Angulo da ponta = tangente da curva no fim, nao a reta de A a B,
+    // senao a seta de um passe que contorna o marcador aponta pra fora.
+    ctx.setLineDash([])
+    desenharSeta(ctx, x2, y2, Math.atan2(y2 - cy, x2 - cx), tamSeta)
+    return
+  }
+
+  const angulo = Math.atan2(y2 - y1, x2 - x1)
 
   if (f.tipo === 'corrida') {
     ctx.setLineDash([Math.max(10, w * 0.016), Math.max(8, w * 0.012)])
@@ -143,6 +429,7 @@ export function desenharForma(ctx: CanvasRenderingContext2D, f: Forma, w: number
 
   if (f.tipo === 'conducao') {
     desenharLinhaOndulada(ctx, x1, y1, x2, y2, Math.max(6, w * 0.01))
+    ctx.setLineDash([])
     desenharSeta(ctx, x2, y2, angulo, tamSeta)
     return
   }
@@ -152,7 +439,10 @@ export function desenharForma(ctx: CanvasRenderingContext2D, f: Forma, w: number
   ctx.moveTo(x1, y1)
   ctx.lineTo(x2, y2)
   ctx.stroke()
-  if (f.tipo === 'seta') desenharSeta(ctx, x2, y2, angulo, tamSeta)
+  if (f.tipo === 'seta') {
+    ctx.setLineDash([])
+    desenharSeta(ctx, x2, y2, angulo, tamSeta)
+  }
 }
 
 function corContrastante(hex: string): string {

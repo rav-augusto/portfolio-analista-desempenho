@@ -33,7 +33,7 @@ src/app/
 
 src/lib/
   formacoes.ts          # Coordenadas das posicoes por formacao (4-3-3, 4-4-2 etc.) pra escalacao
-  desenho.ts             # Motor de desenho compartilhado (Anotacoes + Prancheta): tipos de
+  desenho.ts             # Motor compartilhado (Anotacoes + Prancheta + Analise de Decisao).
                           # seta (passe/conducao/corrida), circulo, area, texto, ficha de jogador
                           # (token numerado), + desenharCampo() (gramado/marcacoes via Canvas 2D)
 
@@ -42,7 +42,13 @@ src/components/
   comissao/ComissaoForm.tsx
   anotacoes/AnotacaoEditor.tsx     # Upload de foto OU video local (captura quadro) + desenho
   prancheta/PranchetaEditor.tsx   # Campo em branco + desenho, usa src/lib/desenho.ts
-  desenho/BarraFerramentas.tsx    # Barra de ferramentas de desenho compartilhada
+  desenho/BarraFerramentas.tsx    # Barra compartilhada; perspectiva={false} esconde as
+                                  # ferramentas de chao (a Prancheta e' vista de cima)
+
+src/hooks/
+  useDesenho.ts         # Interacao de desenho compartilhada pelos 3 editores: arrasto,
+                        # caneta livre, poligono multiponto e clique. Estava copiada nos
+                        # tres, e por isso cada ferramenta nova so' nascia num deles.
 ```
 
 ## Banco de Dados (Supabase)
