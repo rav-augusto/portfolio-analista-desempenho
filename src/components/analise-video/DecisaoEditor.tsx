@@ -5,10 +5,11 @@ import { useDesenho } from '@/hooks/useDesenho'
 import { cn } from '@/lib/utils/cn'
 import { BarraFerramentas } from '@/components/desenho/BarraFerramentas'
 import {
-  desenharForma, desenharEscurecimento, desenharLupas, desenharSelecao,
+  desenharForma, desenharEscurecimento, desenharLupas, desenharSelecao, achatamentoPorAltura,
   type Forma, type FerramentaDesenho, type Camada,
 } from '@/lib/desenho'
 import { Badge } from '@/components/app'
+import { Wand2 } from 'lucide-react'
 
 export type Decisao = 'boa' | 'razoavel' | 'ruim' | 'sem_decisao'
 
@@ -29,7 +30,7 @@ export const DECISOES: { v: Decisao; label: string; ajuda: string }[] = [
  * como sair do 3.
  */
 export function DecisaoEditor({
-  quadro, formas, onFormas, decisao, onDecisao, somenteLeitura,
+  quadro, formas, onFormas, decisao, onDecisao, somenteLeitura, marcacoes = [],
 }: {
   quadro: string
   formas: Forma[]
@@ -37,6 +38,8 @@ export function DecisaoEditor({
   decisao: Decisao | null
   onDecisao: (d: Decisao | null) => void
   somenteLeitura?: boolean
+  /** Onde o analista clicou no atleta, em fracao 0-1 do quadro. */
+  marcacoes?: { t: number; x: number; y: number }[]
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const imgRef = useRef<HTMLImageElement | null>(null)
@@ -44,6 +47,42 @@ export function DecisaoEditor({
   const [camada, setCamada] = useState<Camada>('feito')
   const [ferramenta, setFerramenta] = useState<FerramentaDesenho>('seta')
   const [cor, setCor] = useState('#ef4444')
+
+  /**
+   * Rascunho da camada "o que ele fez" a partir das marcacoes.
+   *
+   * Nao precisa de IA e nao chuta nada: as marcacoes sao coordenadas que
+   * o proprio analista clicou em cima do menino. Holofote na primeira,
+   * corrida tracejada ligando as seguintes — e' literalmente o caminho
+   * que ele fez. O trabalho que sobra e' o que exige olho: a camada da
+   * alternativa.
+   */
+  const rascunhar = () => {
+    if (!marcacoes.length) return
+    const m0 = marcacoes[0]
+    const novas: Forma[] = [{
+      tipo: 'holofote',
+      x1: m0.x * 100, y1: m0.y * 100,
+      x2: m0.x * 100 + 5, y2: m0.y * 100,
+      ach: achatamentoPorAltura(m0.y * 100),
+      cor: '#eab308',
+      camada: 'feito',
+    }]
+    for (let i = 1; i < marcacoes.length; i++) {
+      const a = marcacoes[i - 1]
+      const b = marcacoes[i]
+      // Marcas quase no mesmo lugar virariam uma seta de 3px, ilegivel.
+      if (Math.hypot(b.x - a.x, b.y - a.y) < 0.02) continue
+      novas.push({
+        tipo: 'corrida',
+        x1: a.x * 100, y1: a.y * 100,
+        x2: b.x * 100, y2: b.y * 100,
+        cor: '#ef4444',
+        camada: 'feito',
+      })
+    }
+    onFormas([...formas, ...novas])
+  }
 
   const { previa, previaParcial, parcial, selecionada, apagarSelecionada, cancelarParcial, handlers } = useDesenho({
     formas, onFormas, ferramenta, cor, camada, somenteLeitura,
@@ -109,6 +148,22 @@ export function DecisaoEditor({
               </button>
             ))}
           </div>
+          {marcacoes.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2 -mt-1">
+              <button
+                type="button"
+                onClick={rascunhar}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-line text-soft hover:border-brand hover:text-brand"
+              >
+                <Wand2 className="w-3.5 h-3.5" />
+                Rascunhar do que já marquei
+              </button>
+              <span className="text-xs text-faint">
+                Põe o holofote nele e liga as {marcacoes.length} marca{marcacoes.length > 1 ? 's' : ''} com o caminho
+                que ele fez. Você só desenha a alternativa.
+              </span>
+            </div>
+          )}
           <p className="text-xs text-faint -mt-1">
             O traço cheio é o que aconteceu; o tracejado é a opção que existia. Desenhar as duas lado a lado é o que
             transforma &quot;ele errou&quot; em algo que o menino consegue ver.

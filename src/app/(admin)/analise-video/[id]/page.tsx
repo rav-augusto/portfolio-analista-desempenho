@@ -847,6 +847,7 @@ export default function EditorAnaliseVideo() {
                     decisao={lance.decisao}
                     onDecisao={d => atualizarLance({ decisao: d })}
                     somenteLeitura={!podeEditar}
+                    marcacoes={lance.marcacoes}
                   />
                 ) : (
                   <p className="text-sm text-muted">
