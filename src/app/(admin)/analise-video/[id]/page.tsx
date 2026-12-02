@@ -626,12 +626,27 @@ export default function EditorAnaliseVideo() {
         }
       />
 
+      {/* Fixo na tela, nao no topo da pagina: "Ler com IA" fica uns mil
+          pixels abaixo do cabecalho, e um aviso de erro fora da tela e
+          indistinguivel de nada ter acontecido — foi assim que o 503 de
+          "sem ANTHROPIC_API_KEY" chegou como "apertei e nao aconteceu nada". */}
       {erro && (
-        <Card className="p-3 sm:p-4 mb-4 border-red-500/40">
-          <p className="text-sm text-red-500 flex items-start gap-2">
-            <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" /> {erro}
-          </p>
-        </Card>
+        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 w-[calc(100%-2rem)] max-w-xl">
+          <Card className="p-3 border-red-500/40 shadow-xl">
+            <div className="flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0 text-red-500" />
+              <p className="text-sm text-red-500 flex-1">{erro}</p>
+              <button
+                type="button"
+                onClick={() => setErro(null)}
+                aria-label="Fechar o aviso"
+                className="shrink-0 text-faint hover:text-soft"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </Card>
+        </div>
       )}
 
       {podeEditar && (
