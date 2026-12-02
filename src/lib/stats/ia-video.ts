@@ -70,8 +70,26 @@ export type NotaSugerida = {
   justificativa: string
 }
 
+/** Como o analista julgou a alternativa que a IA descreveu. */
+export type Veredito = 'certa' | 'parcial' | 'errada'
+
+export type CorrecaoIA = {
+  veredito: Veredito
+  /** O texto exato que foi corrigido, congelado aqui. */
+  alternativa_ia: string
+  correcao: string
+  em: string
+}
+
 export type LeituraLance = {
   descricao: string
+  /**
+   * O que mais dava pra fazer, EM PALAVRAS. Nao vira forma: quem
+   * desenha e' o analista, porque esse e' o julgamento que ele esta'
+   * aprendendo a ter — e porque a IA erraria a coordenada num atleta de
+   * 30 pixels.
+   */
+  alternativa: string
   tipo_sugerido: TipoLance
   resultado: ResultadoLance
   notas: NotaSugerida[]
@@ -96,6 +114,12 @@ export type ContextoLance = {
   relato_analista?: string | null
   /** Benchmark da posicao e categoria, pra IA ancorar a nota sugerida. */
   benchmark?: Record<string, number>
+  /**
+   * Como este analista corrigiu leituras anteriores. Nao ha' como fazer
+   * fine-tuning aqui; o que da' pra fazer e' mostrar ao modelo, a cada
+   * chamada, onde ele errou com ESTE analista e o que era o certo.
+   */
+  correcoes?: CorrecaoIA[]
 }
 
 export const SISTEMA_LEITURA_LANCE = `Você é um analista de desempenho de futebol de base lendo UM lance isolado a partir de quadros extraídos de um vídeo de jogo.
@@ -138,12 +162,23 @@ Compare com o benchmark da posição e categoria quando ele for fornecido, e dig
 
 E registre sempre: **uma amostra de um lance não é frequência.** Se o atleta executou bem uma vez, a justificativa deve dizer que é uma ocorrência, não um padrão.
 
+## A alternativa: descreva, não desenhe
+
+Além do que aconteceu, diga **o que mais dava pra fazer naquele instante** — o passe que estava aberto, o espaço para conduzir, o movimento que teria dado linha. Esse campo é o que vira a devolutiva para um menino de 13 ou 14 anos.
+
+Três regras, e elas importam:
+
+1. **Em palavras, nunca em coordenadas.** Não escreva "x=72%". Aponte como um humano aponta: "o companheiro de laranja que estava sozinho na faixa direita, na altura da entrada da área". Quem desenha é o analista, olhando o quadro.
+2. **Só se você viu.** Se os quadros não mostram companheiro desmarcado nenhum, ou se o enquadramento corta o lado para onde ele poderia jogar, diga isso: "não dá para afirmar o que havia do lado esquerdo, está fora do quadro". Inventar uma opção que não existia faz o analista cobrar do menino uma coisa impossível — é o pior erro que você pode cometer aqui.
+3. **Quando não havia escolha, diga que não havia.** Lance em que a única saída era a que ele tomou é um lance legítimo e comum. "Pressionado por dois, sem linha de passe: tocar para trás era a única opção" é uma resposta boa.
+
 ## Formato da resposta
 
 Responda SOMENTE com um objeto JSON válido, sem cercas de código e sem texto fora dele:
 
 {
   "descricao": "o que acontece no lance, 2 a 4 frases, em português",
+  "alternativa": "o que mais dava pra fazer, em palavras, apontando como um humano aponta — ou por que não dá pra dizer",
   "tipo_sugerido": "bola_rolando" | "bola_parada" | "penalti" | "sem_bola",
   "resultado": "positivo" | "neutro" | "negativo",
   "notas": [
@@ -216,6 +251,21 @@ export function montarPromptLance(c: ContextoLance, totalQuadros: number): strin
     linhas.push('')
   }
 
+  if (c.correcoes?.length) {
+    linhas.push('## Como este analista corrigiu você antes')
+    linhas.push(
+      'Cada item abaixo tem uma leitura sua de outro lance do mesmo trabalho e a correcao que ele escreveu. ' +
+      'Nao sao regras gerais de futebol: sao o padrao de erro que VOCE comete com as imagens deste jogo e deste ' +
+      'atleta. Leia antes de responder e nao repita o mesmo erro.'
+    )
+    linhas.push('')
+    for (const co of c.correcoes) {
+      linhas.push(`- Voce disse: "${co.alternativa_ia}"`)
+      linhas.push(`  Ele respondeu que estava ${co.veredito}: "${co.correcao}"`)
+    }
+    linhas.push('')
+  }
+
   linhas.push('Leia o lance e responda no formato JSON especificado.')
   return linhas.join('\n')
 }
@@ -245,6 +295,7 @@ export function parseLeitura(texto: string): LeituraLance | null {
     if (typeof o.descricao !== 'string') return null
     return {
       descricao: o.descricao,
+      alternativa: typeof o.alternativa === 'string' ? o.alternativa : '',
       tipo_sugerido: TIPOS_VALIDOS.includes(o.tipo_sugerido as TipoLance)
         ? (o.tipo_sugerido as TipoLance) : 'bola_rolando',
       resultado: RESULTADOS_VALIDOS.includes(o.resultado as ResultadoLance)

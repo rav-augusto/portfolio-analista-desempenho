@@ -17,8 +17,10 @@ import {
 } from '@/lib/stats/ia-video'
 import { Fechamento } from '@/components/analise-video/Fechamento'
 import { DecisaoEditor, DECISOES, type Decisao } from '@/components/analise-video/DecisaoEditor'
+import { AlternativaIA } from '@/components/analise-video/AlternativaIA'
 import { NotasDoLance, PainelAoVivo, type NotaAnalista } from '@/components/analise-video/NotasDoLance'
 import { agregar } from '@/lib/stats/agregacao'
+import type { CorrecaoIA } from '@/lib/stats/ia-video'
 import type { Forma } from '@/lib/desenho'
 import {
   PageHeader, Card, Button, Select, Textarea, Spinner, Badge, Modal,
@@ -39,6 +41,8 @@ type Lance = {
   resultado: 'positivo' | 'neutro' | 'negativo' | null
   marcacoes: Marcacao[]
   leitura_ia: string | null
+  alternativa_ia: string | null
+  correcao_ia: CorrecaoIA | null
   leitura_analista: string | null
   notas_sugeridas: LeituraLance['notas']
   sem_base: LeituraLance['sem_base']
@@ -174,7 +178,7 @@ export default function EditorAnaliseVideo() {
         .single(),
       supabase
         .from('lances_video')
-        .select('id, ordem, inicio_s, fim_s, tipo, resultado, marcacoes, leitura_ia, leitura_analista, notas_sugeridas, sem_base, decisao, desenho, notas_analista')
+        .select('id, ordem, inicio_s, fim_s, tipo, resultado, marcacoes, leitura_ia, alternativa_ia, correcao_ia, leitura_analista, notas_sugeridas, sem_base, decisao, desenho, notas_analista')
         .eq('analise_id', id)
         .order('ordem'),
     ])
@@ -243,7 +247,7 @@ export default function EditorAnaliseVideo() {
           inicio_s: Number(s.inicio.toFixed(2)),
           fim_s: Number(s.fim.toFixed(2)),
         })))
-        .select('id, ordem, inicio_s, fim_s, tipo, resultado, marcacoes, leitura_ia, leitura_analista, notas_sugeridas, sem_base, decisao, desenho, notas_analista')
+        .select('id, ordem, inicio_s, fim_s, tipo, resultado, marcacoes, leitura_ia, alternativa_ia, correcao_ia, leitura_analista, notas_sugeridas, sem_base, decisao, desenho, notas_analista')
       if (error) throw new Error(error.message)
       setLances((data ?? []) as unknown as Lance[])
       setSelecionado(null)
@@ -397,6 +401,7 @@ export default function EditorAnaliseVideo() {
       resultado: lance.resultado,
       marcacoes: lance.marcacoes,
       leitura_analista: lance.leitura_analista,
+      correcao_ia: lance.correcao_ia,
       decisao: lance.decisao,
       desenho: lance.desenho,
       notas_analista: lance.notas_analista,
@@ -536,6 +541,14 @@ export default function EditorAnaliseVideo() {
             quadros_marcados: quadrosMarcados,
             relato_analista: lance.leitura_analista,
             benchmark: bench,
+            // As correcoes dos OUTROS lances deste trabalho. O lance
+            // atual fica de fora: a correcao dele e' sobre a leitura
+            // que esta chamada vai substituir, entao entraria como
+            // exemplo de um texto que nao existe mais.
+            correcoes: lances
+              .filter(l => l.id !== lance.id && l.correcao_ia?.correcao)
+              .map(l => l.correcao_ia!)
+              .slice(-6),
           },
         }),
       })
@@ -568,6 +581,7 @@ export default function EditorAnaliseVideo() {
         tipo: (lance.tipo === 'indefinido' ? leitura.tipo_sugerido : lance.tipo) as Lance['tipo'],
         resultado: lance.resultado ?? leitura.resultado,
         leitura_ia: texto,
+        alternativa_ia: leitura.alternativa || null,
         notas_sugeridas: leitura.notas,
         sem_base: leitura.sem_base,
       }
@@ -837,6 +851,14 @@ export default function EditorAnaliseVideo() {
                   />
                 </div>
 
+                {/* Fica acima do quadro de proposito: ele le' a
+                    alternativa e desenha ela logo abaixo, sem rolar. */}
+                <AlternativaIA
+                  alternativa={lance.alternativa_ia}
+                  correcao={lance.correcao_ia}
+                  onCorrecao={c => atualizarLance({ correcao_ia: c })}
+                  somenteLeitura={!podeEditar}
+                />
                 {quadroDecisao ? (
                   <DecisaoEditor
                     quadro={quadroDecisao}
@@ -978,6 +1000,7 @@ export default function EditorAnaliseVideo() {
                 if (juntando.leitura_analista) perde.push('o que você escreveu')
                 if (juntando.notas_analista?.length) perde.push(`${juntando.notas_analista.length} nota(s) sua(s)`)
                 if (juntando.desenho?.formas.length) perde.push('o desenho')
+                if (juntando.correcao_ia?.correcao) perde.push('a correção que você escreveu pra IA')
                 if (juntando.tipo !== 'indefinido' || juntando.resultado) perde.push('o tipo/resultado que você classificou')
                 return perde.length
                   ? <> — e <strong>você perde {perde.join(', ')}</strong> deste lance.</>
