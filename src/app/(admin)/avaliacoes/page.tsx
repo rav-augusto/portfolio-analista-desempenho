@@ -243,7 +243,6 @@ export default function AvaliacoesPage() {
                         <Link href={`/avaliacoes/atleta/${atleta.id}`} className="flex items-center gap-2.5">
                           <div className="w-9 h-9 rounded-full overflow-hidden bg-app border border-line grid place-items-center shrink-0">
                             {atleta.foto_url ? (
-                              // eslint-disable-next-line @next/next/no-img-element
                               <img src={atleta.foto_url} alt={atleta.nome} className="w-full h-full object-cover" />
                             ) : <User className="w-4 h-4 text-faint" />}
                           </div>

@@ -161,7 +161,6 @@ export default function ClubesPage() {
               <div className="flex items-center gap-3 p-4">
                 <div className="w-12 h-12 rounded-xl flex items-center justify-center overflow-hidden shrink-0 bg-app border border-line">
                   {clube.escudo_url ? (
-                    // eslint-disable-next-line @next/next/no-img-element
                     <img src={clube.escudo_url} alt={clube.nome} className="w-full h-full object-cover" />
                   ) : (
                     <Shield className="w-6 h-6 text-faint" />

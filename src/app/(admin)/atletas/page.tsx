@@ -169,7 +169,6 @@ export default function AtletasPage() {
                   <div className="relative shrink-0">
                     <div className="w-14 h-14 rounded-full bg-app border border-line overflow-hidden grid place-items-center">
                       {atleta.foto_url ? (
-                        // eslint-disable-next-line @next/next/no-img-element
                         <img src={atleta.foto_url} alt={atleta.nome} className="w-full h-full object-cover" />
                       ) : <Users className="w-6 h-6 text-faint" />}
                     </div>

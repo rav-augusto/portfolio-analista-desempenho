@@ -111,7 +111,6 @@ export default function ComissaoTecnicaPage() {
               <div className="flex items-center gap-3 p-4">
                 <div className="w-14 h-14 rounded-full bg-app border border-line overflow-hidden grid place-items-center shrink-0">
                   {membro.foto_url ? (
-                    // eslint-disable-next-line @next/next/no-img-element
                     <img src={membro.foto_url} alt={membro.nome} className="w-full h-full object-cover" />
                   ) : <UsersRound className="w-6 h-6 text-faint" />}
                 </div>

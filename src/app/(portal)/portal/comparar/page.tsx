@@ -120,7 +120,6 @@ export default function CompararPage() {
     }
   }
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const getMediaGeral = (av: Avaliacao | null) => {
     if (!av) return 0
     const cbf = [av.forca, av.velocidade, av.tecnica, av.dinamica, av.inteligencia, av.um_contra_um, av.atitude, av.potencial]
@@ -168,7 +167,6 @@ export default function CompararPage() {
         <div className="flex items-center gap-3">
           <div className="w-12 h-12 rounded-full overflow-hidden bg-app border-2 grid place-items-center shrink-0" style={{ borderColor: lado === 'voce' ? AMBER : INFO }}>
             {atleta.foto_url ? (
-              // eslint-disable-next-line @next/next/no-img-element
               <img src={atleta.foto_url} alt={atleta.nome} className="w-full h-full object-cover" />
             ) : <User className="w-6 h-6 text-faint" />}
           </div>

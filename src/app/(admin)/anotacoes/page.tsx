@@ -83,7 +83,6 @@ export default function AnotacoesPage() {
                 <Link href={`/anotacoes/${a.id}`}>
                   <div className="aspect-video bg-app border-b border-line overflow-hidden grid place-items-center">
                     {imagem ? (
-                      // eslint-disable-next-line @next/next/no-img-element
                       <img src={imagem} alt={a.titulo || ''} className="w-full h-full object-cover" />
                     ) : <ImageOff className="w-6 h-6 text-faint" />}
                   </div>

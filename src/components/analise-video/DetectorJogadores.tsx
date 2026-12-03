@@ -148,7 +148,6 @@ export function DetectorJogadores({
               podeEditar && caixas.length ? 'cursor-crosshair' : '',
             )}
           >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={fundo ?? undefined} alt="Quadro do lance com os jogadores detectados" className="w-full block" />
             <svg
               viewBox="0 0 100 100"

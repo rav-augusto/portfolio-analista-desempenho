@@ -138,7 +138,6 @@ export function ComissaoForm({ membroId }: { membroId?: string }) {
                 className="w-20 h-20 bg-surface-2 rounded-full flex items-center justify-center cursor-pointer hover:bg-surface-2/80 transition-colors overflow-hidden border-2 border-dashed border-line shrink-0"
               >
                 {fotoPreview || fotoAtualUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element
                   <img src={fotoPreview || fotoAtualUrl || ''} alt="Preview" className="w-full h-full object-cover" />
                 ) : <UsersRound className="w-7 h-7 text-faint" />}
               </div>

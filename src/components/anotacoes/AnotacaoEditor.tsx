@@ -306,7 +306,6 @@ export function AnotacaoEditor({ anotacaoId }: { anotacaoId?: string }) {
               />
 
               <div className="relative w-full overflow-hidden rounded-xl border border-line bg-app">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   ref={imgRef}
                   src={imagemFonte}

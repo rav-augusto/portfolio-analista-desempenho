@@ -404,7 +404,6 @@ export function EscalacaoEditor({ escalacaoId }: { escalacaoId?: string }) {
                       >
                         <div className="relative w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-surface border-2 border-brand overflow-hidden grid place-items-center shadow-lg shadow-black/40">
                           {atleta.foto_url ? (
-                            // eslint-disable-next-line @next/next/no-img-element
                             <img src={atleta.foto_url} alt={atleta.nome} className="w-full h-full object-cover" />
                           ) : <User className="w-4 h-4 text-faint" />}
                           {atleta.numero_camisa != null && (
@@ -434,7 +433,6 @@ export function EscalacaoEditor({ escalacaoId }: { escalacaoId?: string }) {
                     <div key={atleta.id} className="flex flex-col items-center gap-1 shrink-0 w-14">
                       <div className="relative w-11 h-11 rounded-full bg-surface border-2 border-info overflow-hidden grid place-items-center">
                         {atleta.foto_url ? (
-                          // eslint-disable-next-line @next/next/no-img-element
                           <img src={atleta.foto_url} alt={atleta.nome} className="w-full h-full object-cover" />
                         ) : <User className="w-4 h-4 text-faint" />}
                         {atleta.numero_camisa != null && (
@@ -471,7 +469,6 @@ export function EscalacaoEditor({ escalacaoId }: { escalacaoId?: string }) {
                         className={cn('shrink-0 relative w-10 h-10 rounded-full bg-surface-2 border overflow-hidden grid place-items-center', emCampo ? 'border-brand' : 'border-line cursor-grab active:cursor-grabbing touch-none', draggingId === atleta.id && 'opacity-30')}
                       >
                         {atleta.foto_url ? (
-                          // eslint-disable-next-line @next/next/no-img-element
                           <img src={atleta.foto_url} alt={atleta.nome} className="w-full h-full object-cover" />
                         ) : <User className="w-4 h-4 text-faint" />}
                         {atleta.numero_camisa != null && (
@@ -515,7 +512,6 @@ export function EscalacaoEditor({ escalacaoId }: { escalacaoId?: string }) {
                       >
                         <div className="shrink-0 w-9 h-9 rounded-full bg-surface-2 border border-line overflow-hidden grid place-items-center">
                           {membro.foto_url ? (
-                            // eslint-disable-next-line @next/next/no-img-element
                             <img src={membro.foto_url} alt={membro.nome} className="w-full h-full object-cover" />
                           ) : <UsersRound className="w-4 h-4 text-faint" />}
                         </div>
@@ -542,7 +538,6 @@ export function EscalacaoEditor({ escalacaoId }: { escalacaoId?: string }) {
           style={{ left: dragPos.x - 24, top: dragPos.y - 24 }}
         >
           {atletasMap.get(draggingId)?.foto_url ? (
-            // eslint-disable-next-line @next/next/no-img-element
             <img src={atletasMap.get(draggingId)!.foto_url!} alt="" className="w-full h-full object-cover bg-surface" />
           ) : <div className="w-full h-full bg-surface grid place-items-center"><User className="w-5 h-5 text-faint" /></div>}
         </div>
@@ -558,7 +553,6 @@ export function EscalacaoEditor({ escalacaoId }: { escalacaoId?: string }) {
             style={{ position: 'relative', minHeight: clubeAtual?.escudo_url ? 64 : undefined, paddingLeft: clubeAtual?.escudo_url ? 72 : 0, marginBottom: 24, paddingBottom: 16 }}
           >
             {clubeAtual?.escudo_url && (
-              // eslint-disable-next-line @next/next/no-img-element
               <img src={clubeAtual.escudo_url} alt="" crossOrigin="anonymous" className="absolute object-contain" style={{ left: 0, top: 0, width: 56, height: 56 }} />
             )}
             <p className="text-2xl font-bold text-strong" style={{ margin: 0 }}>{clubeAtual?.nome || 'Time'}{adversario ? ` × ${adversario}` : ''}</p>
@@ -575,7 +569,6 @@ export function EscalacaoEditor({ escalacaoId }: { escalacaoId?: string }) {
               <div key={slot.id} className="absolute" style={{ left: `${slot.x}%`, top: `${slot.y}%`, transform: 'translate(-50%, -50%)', width: 110, textAlign: 'center' }}>
                 <div className="rounded-full bg-surface border-2 border-brand overflow-hidden grid place-items-center shadow-lg" style={{ position: 'relative', width: 64, height: 64, margin: '0 auto' }}>
                   {atleta.foto_url ? (
-                    // eslint-disable-next-line @next/next/no-img-element
                     <img src={atleta.foto_url} alt={atleta.nome} crossOrigin="anonymous" className="w-full h-full object-cover" />
                   ) : <User style={{ width: 26, height: 26 }} className="text-faint" />}
                   {atleta.numero_camisa != null && (
@@ -599,7 +592,6 @@ export function EscalacaoEditor({ escalacaoId }: { escalacaoId?: string }) {
                   <div key={atleta.id} style={{ display: 'inline-block', verticalAlign: 'top', width: 96, textAlign: 'center', marginRight: 16, marginBottom: 16 }}>
                     <div className="rounded-full bg-surface border-2 border-info overflow-hidden grid place-items-center" style={{ position: 'relative', width: 56, height: 56, margin: '0 auto' }}>
                       {atleta.foto_url ? (
-                        // eslint-disable-next-line @next/next/no-img-element
                         <img src={atleta.foto_url} alt={atleta.nome} crossOrigin="anonymous" className="w-full h-full object-cover" />
                       ) : <User style={{ width: 22, height: 22 }} className="text-faint" />}
                       {atleta.numero_camisa != null && (
@@ -624,7 +616,6 @@ export function EscalacaoEditor({ escalacaoId }: { escalacaoId?: string }) {
                   <div key={membro.id} style={{ display: 'inline-block', verticalAlign: 'top', width: 96, textAlign: 'center', marginRight: 16, marginBottom: 16 }}>
                     <div className="rounded-full bg-surface border border-line overflow-hidden grid place-items-center" style={{ position: 'relative', width: 48, height: 48, margin: '0 auto' }}>
                       {membro.foto_url ? (
-                        // eslint-disable-next-line @next/next/no-img-element
                         <img src={membro.foto_url} alt={membro.nome} crossOrigin="anonymous" className="w-full h-full object-cover" />
                       ) : <UsersRound style={{ width: 18, height: 18 }} className="text-faint" />}
                     </div>

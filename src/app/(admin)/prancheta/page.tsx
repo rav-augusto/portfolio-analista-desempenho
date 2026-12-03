@@ -81,7 +81,6 @@ export default function PranchetaListaPage() {
                 <Link href={`/prancheta/${p.id}`}>
                   <div className="aspect-[4/3] bg-app border-b border-line overflow-hidden grid place-items-center">
                     {p.imagem_url ? (
-                      // eslint-disable-next-line @next/next/no-img-element
                       <img src={p.imagem_url} alt={p.titulo || ''} className="w-full h-full object-cover" />
                     ) : <LayoutTemplate className="w-6 h-6 text-faint" />}
                   </div>

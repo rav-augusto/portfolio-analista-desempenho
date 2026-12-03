@@ -193,7 +193,6 @@ export default function AvaliacoesAtletaPage() {
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               {atleta?.foto_url ? (
-                // eslint-disable-next-line @next/next/no-img-element
                 <img src={atleta.foto_url} alt={atleta.nome} className="w-14 h-14 rounded-full object-cover border-2 border-brand/50 shrink-0" />
               ) : (
                 <div className="w-14 h-14 rounded-full bg-surface-2 border-2 border-line grid place-items-center shrink-0"><User className="w-7 h-7 text-faint" /></div>

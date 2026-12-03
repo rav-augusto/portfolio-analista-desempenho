@@ -161,14 +161,12 @@ export default function CompararAtletasPage() {
             <div className="flex gap-3">
               <div className="w-16 h-16 rounded-lg bg-app overflow-hidden grid place-items-center shrink-0">
                 {atleta.foto_url ? (
-                  // eslint-disable-next-line @next/next/no-img-element
                   <img src={atleta.foto_url} alt={atleta.nome} className="w-full h-full object-cover" />
                 ) : <Users className="w-7 h-7 text-faint" />}
               </div>
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-1.5 mb-0.5">
                   {atleta.clubes?.escudo_url && (
-                    // eslint-disable-next-line @next/next/no-img-element
                     <img src={atleta.clubes.escudo_url} alt="" className="w-4 h-4 object-contain" />
                   )}
                   <span className="text-xs text-soft truncate">{atleta.clubes?.nome}</span>

@@ -82,7 +82,6 @@ export default function EscalacoesPage() {
                 <Link href={`/escalacoes/${esc.id}`} className="flex items-start gap-3 p-4">
                   <div className="w-11 h-11 rounded-xl bg-app border border-line overflow-hidden grid place-items-center shrink-0">
                     {clube?.escudo_url ? (
-                      // eslint-disable-next-line @next/next/no-img-element
                       <img src={clube.escudo_url} alt={clube.nome} className="w-full h-full object-contain p-1" />
                     ) : <Shield className="w-5 h-5 text-faint" />}
                   </div>

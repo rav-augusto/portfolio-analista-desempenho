@@ -107,7 +107,6 @@ export default function EvolucaoPage() {
     scales: { y: { min: 0, max: 5, ticks: { color: '#94a3b8' }, grid: { color: '#334155' } }, x: { ticks: { color: '#94a3b8' }, grid: { color: '#334155' } } },
     plugins: { legend: { display: false } },
   }
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const radarData = avaliacoes.length >= 2 ? {
     labels: dimensoesCBF.map(d => d.label),
     datasets: [

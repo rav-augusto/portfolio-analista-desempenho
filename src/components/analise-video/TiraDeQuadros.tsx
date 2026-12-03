@@ -170,7 +170,6 @@ export function TiraDeQuadros({
                 sel === i ? 'border-brand' : 'border-transparent hover:border-line-strong',
               )}
             >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={q.url} alt={`Quadro ${i + 1} do lance`} className="w-full block" />
               <span className="absolute top-0.5 left-0.5 px-1 rounded bg-black/70 text-[10px] text-white tabular-nums">
                 {i + 1} · {seg(q.t - inicio)}

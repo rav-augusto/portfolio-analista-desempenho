@@ -151,7 +151,6 @@ export default function PortalPage() {
         <div className="flex flex-col sm:flex-row items-start sm:items-center gap-5">
           <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-full overflow-hidden bg-app border-[3px] border-brand grid place-items-center shrink-0">
             {atleta.foto_url ? (
-              // eslint-disable-next-line @next/next/no-img-element
               <img src={atleta.foto_url} alt={atleta.nome} className="w-full h-full object-cover" />
             ) : <User className="w-10 h-10 text-faint" />}
           </div>

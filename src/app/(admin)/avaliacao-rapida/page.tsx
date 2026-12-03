@@ -252,7 +252,6 @@ export default function AvaliacaoRapidaPage() {
                   <div className="flex items-center gap-3 p-3 sm:p-4">
                     <div className="shrink-0 w-14 h-14 rounded-full overflow-hidden border-2 border-line bg-surface-2 grid place-items-center">
                       {a.foto_url ? (
-                        // eslint-disable-next-line @next/next/no-img-element
                         <img src={a.foto_url} alt={a.nome} className="w-full h-full object-cover" />
                       ) : (
                         <span className="text-xl font-bold text-faint">{a.nome.charAt(0).toUpperCase()}</span>
@@ -293,7 +292,6 @@ export default function AvaliacaoRapidaPage() {
         </Button>
         <div className="shrink-0 w-12 h-12 rounded-full overflow-hidden border-2 border-brand bg-surface-2 grid place-items-center">
           {atletaAtual.foto_url ? (
-            // eslint-disable-next-line @next/next/no-img-element
             <img src={atletaAtual.foto_url} alt={atletaAtual.nome} className="w-full h-full object-cover" />
           ) : (
             <span className="text-lg font-bold text-faint">{atletaAtual.nome.charAt(0).toUpperCase()}</span>
