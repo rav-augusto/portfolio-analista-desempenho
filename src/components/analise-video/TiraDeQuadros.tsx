@@ -7,6 +7,7 @@ import { Film, Check, Crosshair } from 'lucide-react'
 import { temposDoLance, extrairQuadro } from '@/lib/video/cortes'
 import { Ditado } from './Ditado'
 import { DetectorJogadores } from './DetectorJogadores'
+import { SeguirAtleta } from './SeguirAtleta'
 import type { Marcacao } from './QuadroMarcavel'
 
 /** Tolerância para dizer que uma marcação pertence a um quadro. */
@@ -144,6 +145,14 @@ export function TiraDeQuadros({
           {podeEditar && <> · <button type="button" onClick={montar} className="hover:underline">refazer</button></>}
         </span>
       </div>
+
+      <SeguirAtleta
+        videoRef={videoRef}
+        tempos={quadros.map(q => q.t)}
+        marcacoes={marcacoes}
+        onMarcacoes={onMarcacoes}
+        podeEditar={podeEditar}
+      />
 
       <div className="flex gap-1.5 overflow-x-auto pb-1">
         {quadros.map((q, i) => {

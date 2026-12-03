@@ -78,9 +78,13 @@ export function Ditado({
   // O valor atual em ref: o onresult do reconhecedor é montado uma vez e
   // enxergaria para sempre o texto do primeiro render.
   const atual = useRef(valor)
-  atual.current = valor
+  useEffect(() => { atual.current = valor }, [valor])
   const querendo = useRef(false)
 
+  // Em efeito de proposito, e nao no render: o servidor nao tem window,
+  // e decidir no render daria divergencia de hidratacao. Comeca supondo
+  // que ha' suporte e corrige no cliente.
+  // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { setSuportado(!!construtor()) }, [])
 
   const parar = useCallback(() => {

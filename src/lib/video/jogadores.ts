@@ -33,6 +33,8 @@ export type CaixaJogador = {
   w: number
   h: number
   conf: number
+  /** Cor media do tronco, preenchida por medirCores(). */
+  cor?: [number, number, number]
 }
 
 /** O que a deteccao mediu. E' isto que decide se a filmagem serve. */
@@ -332,4 +334,100 @@ export function caixaNoPonto(caixas: CaixaJogador[], x: number, y: number): Caix
 /** O ponto que representa o jogador: centro na horizontal, pes na vertical. */
 export function pontoDaCaixa(c: CaixaJogador): { x: number; y: number } {
   return { x: c.x + c.w / 2, y: c.y + c.h * 0.82 }
+}
+
+// ---------------------------------------------------------------------
+// Seguir o atleta de um quadro ao outro
+//
+// Com as caixas de todos os quadros na mao, seguir um jogador deixa de
+// ser visao computacional e vira associacao: qual caixa do quadro
+// seguinte e' a mesma pessoa. Barato e muito mais confiavel que casar
+// pixels — que foi o que eu tentei antes e fugiu pras arvores.
+//
+// A regra que importa aqui NAO e' "pega a mais perto". Entre dois
+// quadros separados por quase um segundo, um menino correndo anda tres
+// ou quatro vezes a propria altura, e nessa distancia ha' varios
+// candidatos. Entao: se o segundo melhor candidato for quase tao bom
+// quanto o primeiro, a resposta certa e' NAO ESCOLHER e devolver o
+// quadro pro analista. Duvida aqui vira marcacao no menino errado.
+// ---------------------------------------------------------------------
+
+/** Cor media do tronco de cada caixa — separa laranja de branco. */
+export function medirCores(tela: HTMLCanvasElement, caixas: CaixaJogador[]): CaixaJogador[] {
+  const ctx = tela.getContext('2d', { willReadFrequently: true })
+  if (!ctx) return caixas
+  return caixas.map(c => {
+    // Tronco: faixa central, longe da grama embaixo e da cabeca em cima.
+    const x = Math.round((c.x + c.w * 0.25) * tela.width)
+    const y = Math.round((c.y + c.h * 0.25) * tela.height)
+    const w = Math.max(1, Math.round(c.w * 0.5 * tela.width))
+    const h = Math.max(1, Math.round(c.h * 0.3 * tela.height))
+    try {
+      const d = ctx.getImageData(x, y, w, h).data
+      let r = 0, g = 0, b = 0
+      const n = d.length / 4
+      for (let i = 0; i < d.length; i += 4) { r += d[i]; g += d[i + 1]; b += d[i + 2] }
+      return { ...c, cor: [r / n, g / n, b / n] as [number, number, number] }
+    } catch {
+      return c
+    }
+  })
+}
+
+export type EloQuadro = { caixa: CaixaJogador; custo: number } | null
+
+function centro(c: CaixaJogador) {
+  return { x: c.x + c.w / 2, y: c.y + c.h / 2 }
+}
+
+function custoEntre(a: CaixaJogador, b: CaixaJogador, passos: number): number {
+  const ca = centro(a)
+  const cb = centro(b)
+  // Distancia medida em ALTURAS DE JOGADOR: vale igual perto e longe da
+  // camera, onde a mesma distancia no campo da' pixels diferentes.
+  const d = Math.hypot(cb.x - ca.x, cb.y - ca.y) / Math.max(a.h, 1e-6) / Math.max(1, passos)
+  const ds = Math.abs(b.h - a.h) / Math.max(a.h, 1e-6)
+  let dc = 0
+  if (a.cor && b.cor) {
+    dc = (Math.abs(a.cor[0] - b.cor[0]) + Math.abs(a.cor[1] - b.cor[1]) + Math.abs(a.cor[2] - b.cor[2])) / 200
+  }
+  return d * 0.5 + ds * 1.2 + dc * 1.3
+}
+
+const CUSTO_MAXIMO = 2.2
+/** Melhor vs. segundo melhor. Empate tecnico = devolve o quadro pro analista. */
+const MARGEM = 1.3
+
+/**
+ * Segue o atleta pelos quadros a partir de UM quadro em que ele foi
+ * identificado. Devolve, para cada quadro, a caixa dele ou null.
+ */
+export function seguirPorQuadros(
+  porQuadro: CaixaJogador[][],
+  ancoraIdx: number,
+  ancora: CaixaJogador,
+): EloQuadro[] {
+  const saida: EloQuadro[] = porQuadro.map(() => null)
+  saida[ancoraIdx] = { caixa: ancora, custo: 0 }
+
+  const andar = (de: number, passo: number) => {
+    let ref = ancora
+    let desde = 0
+    for (let i = de; i >= 0 && i < porQuadro.length; i += passo) {
+      desde++
+      const cands = porQuadro[i]
+      if (!cands.length) continue
+      const custos = cands.map(c => ({ c, v: custoEntre(ref, c, desde) })).sort((a, b) => a.v - b.v)
+      const melhor = custos[0]
+      const segundo = custos[1]
+      if (melhor.v > CUSTO_MAXIMO) continue
+      if (segundo && segundo.v < melhor.v * MARGEM) continue // empate: nao chuta
+      saida[i] = { caixa: melhor.c, custo: melhor.v }
+      ref = melhor.c
+      desde = 0
+    }
+  }
+  andar(ancoraIdx + 1, 1)
+  andar(ancoraIdx - 1, -1)
+  return saida
 }

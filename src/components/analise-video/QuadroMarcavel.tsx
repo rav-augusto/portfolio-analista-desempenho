@@ -66,8 +66,11 @@ export function QuadroMarcavel({
   // mesmo gesto: se um pointermove chegar antes do React recometer o
   // estado, ler a prop devolveria a lista SEM a marca recem-criada e o
   // proprio arrasto a apagaria.
+  // (em efeito, nao no corpo do render: ler/escrever ref durante o
+  // render e' erro de lint e gera aviso no React estrito. O efeito roda
+  // no commit, antes de qualquer evento de ponteiro do proximo quadro.)
   const lista = useRef(marcacoes)
-  lista.current = marcacoes
+  useEffect(() => { lista.current = marcacoes }, [marcacoes])
   const [mira, setMira] = useState<{ x: number; y: number } | null>(null)
   const [tocando, setTocando] = useState(false)
   const [tempo, setTempo] = useState(0)
