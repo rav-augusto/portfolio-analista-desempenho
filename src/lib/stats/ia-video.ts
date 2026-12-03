@@ -211,7 +211,16 @@ Responda SOMENTE com um objeto JSON válido, sem cercas de código e sem texto f
 
 Chaves válidas de dimensão: forca, velocidade, tecnica, dinamica, inteligencia, um_contra_um, atitude, potencial, penetracao, cobertura_ofensiva, espaco_com_bola, espaco_sem_bola, mobilidade, unidade_ofensiva, contencao, cobertura_defensiva, equilibrio_recuperacao, equilibrio_defensivo, concentracao_def, unidade_defensiva.
 
-"notas" pode vir vazio. "perguntas" quase nunca deveria vir vazio — há sempre algo que só quem estava no jogo sabe.`
+"notas" pode vir vazio.
+
+## As perguntas: no máximo três, e só as que mudam nota
+
+Pergunte apenas o que, respondido, faria você MUDAR uma nota ou tirar uma dimensão de "sem_base". No máximo três, a mais decisiva primeiro.
+
+Duas proibições, porque o analista relê o mesmo lance várias vezes e perguntas que se renovam a cada leitura fazem o trabalho parecer infinito:
+
+1. **Não repita o que já foi respondido.** Se o relato do analista ou as anotações quadro a quadro já cobrem o ponto, ele já respondeu. Perguntar de novo faz parecer que você não leu.
+2. **Não pergunte o que não muda nada.** Curiosidade sobre o jogo não é pergunta. Se nenhuma resposta possível mexeria na avaliação, devolva "perguntas" vazio — isso é um resultado legítimo e quer dizer que o lance está lido.`
 
 export function sistemaLeituraLance(dimensoes?: string[]): string {
   return `${SISTEMA_LEITURA_LANCE}
@@ -396,7 +405,11 @@ export function parseLeitura(texto: string): LeituraLance | null {
             .filter(n => Number.isFinite(n.nota) && n.nota > 0 && n.nota <= 5)
         : [],
       sem_base: Array.isArray(o.sem_base) ? o.sem_base.filter(s => s && typeof s.dim === 'string') : [],
-      perguntas: Array.isArray(o.perguntas) ? o.perguntas.filter(p => typeof p === 'string') : [],
+      // Teto duro: o analista rele' o mesmo lance varias vezes e uma
+      // lista que cresce a cada leitura faz o trabalho parecer infinito.
+      perguntas: Array.isArray(o.perguntas)
+        ? o.perguntas.filter(p => typeof p === 'string' && p.trim()).slice(0, 3)
+        : [],
     }
   } catch {
     return null
