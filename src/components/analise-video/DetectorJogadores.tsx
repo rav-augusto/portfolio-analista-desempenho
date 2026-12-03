@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useState, type RefObject } from 'react'
 import { cn } from '@/lib/utils/cn'
 import { Users, Loader2, AlertTriangle } from 'lucide-react'
 import { irPara } from '@/lib/video/cortes'
@@ -37,11 +37,13 @@ export function DetectorJogadores({
   onEscolher: (p: { x: number; y: number }) => void
   podeEditar: boolean
 }) {
-  const telaRef = useRef<HTMLCanvasElement>(null)
-  // O quadro detectado, guardado fora do React: o <canvas> de exibicao
-  // so' existe no DOM depois que as caixas entram no estado, entao nao
-  // da' pra desenhar nele na mesma funcao que detecta.
-  const quadroRef = useRef<HTMLCanvasElement | null>(null)
+  // O quadro vai como <img src=dataURL>, nao como <canvas>.
+  //
+  // Com canvas eu dependia de o elemento ja' existir no DOM pra
+  // desenhar — e ele so' entra quando as caixas chegam ao estado. Deu
+  // tela preta com as caixas boiando. Uma <img> declarativa nao tem
+  // esse buraco e ainda traz a proporcao certa do quadro de brinde.
+  const [fundo, setFundo] = useState<string | null>(null)
   const [caixas, setCaixas] = useState<CaixaJogador[] | null>(null)
   const [medida, setMedida] = useState<MedidaDeteccao | null>(null)
   const [etapa, setEtapa] = useState<string | null>(null)
@@ -50,7 +52,7 @@ export function DetectorJogadores({
   const [escolhida, setEscolhida] = useState<number | null>(null)
 
   // Quadro novo, leitura velha nao vale mais.
-  useEffect(() => { setCaixas(null); setMedida(null); setEscolhida(null) }, [t])
+  useEffect(() => { setCaixas(null); setMedida(null); setEscolhida(null); setFundo(null) }, [t])
 
   const rodar = useCallback(async () => {
     const v = videoRef.current
@@ -77,7 +79,7 @@ export function DetectorJogadores({
         ladrilhos: fino ? 2 : 1,
         aoProgredir: (f, tot) => setEtapa(`Procurando jogadores… ${f}/${tot}`),
       })
-      quadroRef.current = tela
+      setFundo(tela.toDataURL('image/jpeg', 0.85))
       setCaixas(r.caixas)
       setMedida(r.medida)
     } catch (e) {
@@ -86,17 +88,6 @@ export function DetectorJogadores({
       setEtapa(null)
     }
   }, [videoRef, t, fino])
-
-  // Desenha o quadro DEPOIS que o <canvas> existe. Fazer isso junto com
-  // a deteccao deixava a tela preta com as caixas boiando no vazio.
-  useEffect(() => {
-    const alvo = telaRef.current
-    const src = quadroRef.current
-    if (!alvo || !src || !caixas) return
-    alvo.width = src.width
-    alvo.height = src.height
-    alvo.getContext('2d')?.drawImage(src, 0, 0)
-  }, [caixas])
 
   const clicar = (e: React.MouseEvent<HTMLDivElement>) => {
     if (!caixas?.length || !podeEditar) return
@@ -144,7 +135,7 @@ export function DetectorJogadores({
         </p>
       )}
 
-      {caixas && (
+      {caixas && fundo && (
         <>
           <div
             onClick={clicar}
@@ -153,7 +144,8 @@ export function DetectorJogadores({
               podeEditar && caixas.length ? 'cursor-crosshair' : '',
             )}
           >
-            <canvas ref={telaRef} className="w-full block" />
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={fundo ?? undefined} alt="Quadro do lance com os jogadores detectados" className="w-full block" />
             <svg
               viewBox="0 0 100 100"
               preserveAspectRatio="none"
