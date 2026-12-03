@@ -19,6 +19,7 @@ import { Fechamento } from '@/components/analise-video/Fechamento'
 import { DecisaoEditor, DECISOES, type Decisao } from '@/components/analise-video/DecisaoEditor'
 import { AlternativaIA } from '@/components/analise-video/AlternativaIA'
 import { Ditado } from '@/components/analise-video/Ditado'
+import { PerguntasIA } from '@/components/analise-video/PerguntasIA'
 import { QuadroMarcavel } from '@/components/analise-video/QuadroMarcavel'
 import { rastrearAtleta, posicaoEm, type PontoRastro } from '@/lib/video/rastreio'
 import { NotasDoLance, PainelAoVivo, type NotaAnalista } from '@/components/analise-video/NotasDoLance'
@@ -368,10 +369,16 @@ export default function EditorAnaliseVideo() {
    * devolve a lista inteira em vez de "adicionei uma": arrastar uma marca
    * velha e criar uma nova sao o mesmo gesto la' dentro.
    */
-  const definirMarcacoes = useCallback((marcacoes: Marcacao[]) => {
+  const definirMarcacoes = useCallback((marcacoes: Marcacao[], firme?: boolean) => {
     if (!lance || !podeEditar) return
     setLances(prev => prev.map(l => (l.id === lance.id ? { ...l, marcacoes } : l)))
-  }, [lance, podeEditar])
+    // Soltou o arrasto ou apagou: grava. Apagar uma marca e ela voltar
+    // no F5 porque faltou clicar em Salvar e' o tipo de coisa que faz o
+    // analista achar que o botao nao funciona.
+    if (firme) {
+      void supabase.from('lances_video').update({ marcacoes }).eq('id', lance.id)
+    }
+  }, [lance, podeEditar, supabase])
 
   /**
    * Segue o atleta pelo lance inteiro a partir das marcacoes.
@@ -759,6 +766,7 @@ export default function EditorAnaliseVideo() {
                 rastro={lance?.rastro ?? null}
                 podeEditar={!!lance && podeEditar}
                 onMarcacoes={definirMarcacoes}
+                onLimparRastro={limparRastro}
                 onLoadedMetadata={aoCarregarMetadata}
                 onTempo={v => {
                   setTempo(v.currentTime)
@@ -1309,6 +1317,13 @@ function LanceEditor({
           <p className="text-sm whitespace-pre-wrap">{lance.leitura_ia}</p>
         </div>
       )}
+
+      <PerguntasIA
+        leitura={lance.leitura_ia}
+        relato={lance.leitura_analista ?? ''}
+        onRelato={t => onCampo({ leitura_analista: t })}
+        disabled={!canEdit}
+      />
 
       {lance.notas_sugeridas?.length > 0 && (
         <div>

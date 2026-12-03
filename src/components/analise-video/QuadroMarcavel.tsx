@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import { cn } from '@/lib/utils/cn'
-import { Play, Pause, Rewind, FastForward, Crosshair } from 'lucide-react'
+import { Play, Pause, Rewind, FastForward, Crosshair, X, Eraser } from 'lucide-react'
 import { posicaoEm, type PontoRastro } from '@/lib/video/rastreio'
 
 export type Marcacao = { t: number; x: number; y: number }
@@ -36,7 +36,7 @@ const mmss = (s: number) => {
  *    lupa mostra a região ampliada 4x enquanto você posiciona.
  */
 export function QuadroMarcavel({
-  videoRef, src, dims, marcacoes, rastro, podeEditar, onMarcacoes,
+  videoRef, src, dims, marcacoes, rastro, podeEditar, onMarcacoes, onLimparRastro,
   onLoadedMetadata, onTempo, children,
 }: {
   videoRef: RefObject<HTMLVideoElement | null>
@@ -46,7 +46,13 @@ export function QuadroMarcavel({
   /** Caminho do atleta no lance, quando já rastreado. */
   rastro?: PontoRastro[] | null
   podeEditar: boolean
-  onMarcacoes: (m: Marcacao[]) => void
+  /**
+   * A lista inteira. `firme` separa o que e' passagem (cada pixel de um
+   * arrasto) do que e' resultado (soltou, apagou) — so' o segundo merece
+   * ir pro banco.
+   */
+  onMarcacoes: (m: Marcacao[], firme?: boolean) => void
+  onLimparRastro?: () => void
   onLoadedMetadata: () => void
   /** Chamado em timeupdate e seeked, com o próprio <video>. */
   onTempo: (v: HTMLVideoElement) => void
@@ -182,7 +188,13 @@ export function QuadroMarcavel({
     // debaixo do dedo e a marca pularia para outra.
     const ordenada = [...lista.current].sort((a, b) => a.t - b.t)
     lista.current = ordenada
-    onMarcacoes(ordenada)
+    onMarcacoes(ordenada, true)
+  }
+
+  const apagar = (i: number) => {
+    const sem = lista.current.filter((_, k) => k !== i)
+    lista.current = sem
+    onMarcacoes(sem, true)
   }
 
   const pular = (d: number) => {
@@ -293,6 +305,21 @@ export function QuadroMarcavel({
               <span className="absolute -translate-x-1/2 -translate-y-[22px] text-[10px] font-bold text-amber-400 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">
                 {i + 1}
               </span>
+              {podeEditar && (
+                /* Apagar onde a marca esta, nao num painel do outro lado da
+                   tela. O stopPropagation e obrigatorio: sem ele o
+                   pointerdown desce pra camada e vira arrasto. */
+                <button
+                  type="button"
+                  onPointerDown={e => { e.stopPropagation(); e.preventDefault() }}
+                  onClick={e => { e.stopPropagation(); apagar(i) }}
+                  aria-label={`Apagar a marca ${i + 1}`}
+                  title="Apagar esta marca"
+                  className="absolute left-2.5 -top-3.5 pointer-events-auto w-5 h-5 grid place-items-center rounded-full bg-app/90 border border-line text-faint hover:text-red-500 hover:border-red-500"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              )}
             </div>
           ))}
         </div>
@@ -362,8 +389,20 @@ export function QuadroMarcavel({
           <Crosshair className="w-3.5 h-3.5 mt-0.5 shrink-0" />
           <span>
             Clique em cima do atleta e <strong className="text-soft">segure arrastando</strong> até ele ficar no
-            centro da mira — a lupa mostra ampliado. Marca já feita também se arrasta. Use os passos de 0,1s pra
-            achar o instante antes de marcar.
+            centro da mira — a lupa mostra ampliado. Marca já feita também se arrasta, e o <strong className="text-soft">×</strong>{' '}
+            em cima dela apaga. Use os passos de 0,1s pra achar o instante antes de marcar.
+            {!!rastro?.length && onLimparRastro && (
+              <>
+                {' '}
+                <button
+                  type="button"
+                  onClick={onLimparRastro}
+                  className="inline-flex items-center gap-1 text-red-400 hover:underline align-baseline"
+                >
+                  <Eraser className="w-3 h-3" /> Apagar o rastro que está desenhado
+                </button>
+              </>
+            )}
           </span>
         </p>
       )}

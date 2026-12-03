@@ -62,11 +62,13 @@ const ERROS: Record<string, string> = {
  * sistema já sabe de quem é a ficha.
  */
 export function Ditado({
-  valor, onTexto, disabled,
+  valor, onTexto, disabled, compacto,
 }: {
   valor: string
   onTexto: (t: string) => void
   disabled?: boolean
+  /** So o botao: usado quando ja ha texto explicando o campo ao lado. */
+  compacto?: boolean
 }) {
   const [gravando, setGravando] = useState(false)
   const [parcial, setParcial] = useState('')
@@ -148,6 +150,7 @@ export function Ditado({
   }
 
   if (!suportado) {
+    if (compacto) return null
     return (
       <p className="text-xs text-faint">
         Para narrar por voz, abra o sistema no Chrome ou no Edge — é o navegador que faz o reconhecimento.
@@ -188,7 +191,7 @@ export function Ditado({
       {erro ? (
         <p className="text-xs text-red-500">{erro}</p>
       ) : (
-        !gravando && (
+        !compacto && !gravando && (
           <p className="text-xs text-faint">
             Narre como contaria pro menino: o que ele fez, com que pé, se pediu a bola, o que estava aberto.
             O texto cai no campo acima e você pode corrigir antes de pedir a leitura.
