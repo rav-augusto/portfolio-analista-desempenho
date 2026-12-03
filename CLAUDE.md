@@ -123,6 +123,15 @@ le com IA > desenha a decisao > baixa a devolutiva.
 - `src/lib/video/cortes.ts` — `detectarCortes`, `segmentar`, `extrairQuadro(ComMarca|Recorte)`,
   `amostrarLance()` (amostra ~10 quadros do lance INTEIRO, nao so' onde foi clicado) e
   `montarCartaoDaDecisao()` (a imagem que vai pro atleta/pai; usa canvas nativo).
+- `src/lib/video/jogadores.ts` — DETECTOR (YOLOv10n via onnxruntime-web, no navegador,
+  modelo de 9MB do HuggingFace cacheado, zero de API). Acha TODOS os jogadores do quadro;
+  o analista clica num e vira marcacao. Ladrilha o quadro em 2x2 com sobra porque encolher
+  720p pra 640 deixa o atleta com 15px. Saida do modelo e' [1,300,6] (x1,y1,x2,y2,score,
+  classe) — MEDIDO, nao suposto; o parse checa a dimensao. Componente: `DetectorJogadores`,
+  montado dentro da `TiraDeQuadros`. A tela mostra a altura mediana da caixa em px: abaixo
+  de ~40 nenhum detector acha o elenco, e ai o problema e' a CAMERA, nao o codigo.
+  Proximo passo natural: com os 22 em coordenada, desenhar bloco/linha/espaco sozinho e
+  mandar GEOMETRIA pra IA em vez de foto.
 - `src/lib/video/rastreio.ts` — rastreamento ASSISTIDO do atleta: correlacao cruzada
   normalizada nos 3 canais de cor + penalidade de cor e de salto + faixa vertical.
   As marcacoes do analista sao ANCORAS de correcao. Abaixo de 0,35 de confianca ele
