@@ -8,14 +8,16 @@ type PortalProps = {
 }
 
 export default function Portal({ children }: PortalProps) {
-  const [mounted, setMounted] = useState(false)
+  // createPortal precisa do document, que nao existe no SSR. Este setState no
+  // efeito nao e' estado derivado: e' justamente o sinal de que a hidratacao
+  // terminou. Roda uma vez, de proposito, e nao cascateia — a regra
+  // set-state-in-effect nao distingue esse caso do estado derivado.
+  const [montado, setMontado] = useState(false)
 
-  useEffect(() => {
-    setMounted(true)
-    return () => setMounted(false)
-  }, [])
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- marcador de hidratacao, ver comentario acima
+  useEffect(() => setMontado(true), [])
 
-  if (!mounted) return null
+  if (!montado) return null
 
   return createPortal(children, document.body)
 }
