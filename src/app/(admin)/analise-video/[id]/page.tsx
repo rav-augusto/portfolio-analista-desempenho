@@ -18,6 +18,7 @@ import {
 import { Fechamento } from '@/components/analise-video/Fechamento'
 import { DecisaoEditor, DECISOES, type Decisao } from '@/components/analise-video/DecisaoEditor'
 import { AlternativaIA } from '@/components/analise-video/AlternativaIA'
+import { QuadroMarcavel } from '@/components/analise-video/QuadroMarcavel'
 import { NotasDoLance, PainelAoVivo, type NotaAnalista } from '@/components/analise-video/NotasDoLance'
 import { agregar } from '@/lib/stats/agregacao'
 import type { CorrecaoIA } from '@/lib/stats/ia-video'
@@ -72,13 +73,6 @@ const TIPOS: { v: TipoLance | 'indefinido'; label: string }[] = [
   { v: 'penalti', label: 'Pênalti' },
   { v: 'sem_bola', label: 'Movimentação sem bola' },
 ]
-
-/**
- * Altura da barra de controles nativa do <video>. A camada de marcacao
- * para acima dela: cobrindo-a, o clique no play/barra morria no overlay
- * e o video nao dava pra tocar.
- */
-const ALTURA_CONTROLES = 48
 
 const mmss = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`
 const rotuloDim = (k: string) => DIMS_20.find(d => d.key === k)?.label ?? k
@@ -365,24 +359,14 @@ export default function EditorAnaliseVideo() {
     }
   }
 
-  /** Clique no quadro = "o atleta está aqui, neste instante". */
-  const marcar = useCallback((ev: React.MouseEvent<HTMLDivElement>) => {
-    const v = videoRef.current
-    if (!v || !lance || !podeEditar) return
-    // Mede contra o <video>, nao contra o overlay: o overlay para acima
-    // dos controles (senao nao da' pra dar play), e usar a altura dele
-    // esticaria todo o y — o circulo mandado pra IA cairia abaixo do
-    // atleta, que tem ~30px no quadro.
-    const r = v.getBoundingClientRect()
-    const x = (ev.clientX - r.left) / r.width
-    const y = (ev.clientY - r.top) / r.height
-    if (x < 0 || x > 1 || y < 0 || y > 1) return
-    const nova: Marcacao = { t: Number(v.currentTime.toFixed(2)), x: Number(x.toFixed(4)), y: Number(y.toFixed(4)) }
-    setLances(prev => prev.map(l =>
-      l.id === lance.id
-        ? { ...l, marcacoes: [...l.marcacoes, nova].sort((a, b) => a.t - b.t) }
-        : l
-    ))
+  /**
+   * Cria, arrasta e reordena as marcacoes do lance aberto. O QuadroMarcavel
+   * devolve a lista inteira em vez de "adicionei uma": arrastar uma marca
+   * velha e criar uma nova sao o mesmo gesto la' dentro.
+   */
+  const definirMarcacoes = useCallback((marcacoes: Marcacao[]) => {
+    if (!lance || !podeEditar) return
+    setLances(prev => prev.map(l => (l.id === lance.id ? { ...l, marcacoes } : l)))
   }, [lance, podeEditar])
 
   const removerMarcacao = (i: number) => {
@@ -702,55 +686,22 @@ export default function EditorAnaliseVideo() {
         <div className="grid grid-cols-1 lg:grid-cols-[1fr_380px] gap-4">
           <div className="space-y-4">
             <Card className="p-3 sm:p-4">
-              <div
-                className="relative w-full bg-black rounded-lg overflow-hidden"
-                style={dims ? { aspectRatio: `${dims.w} / ${dims.h}` } : undefined}
-              >
-                <video
-                  ref={videoRef}
-                  src={videoUrl}
-                  controls
-                  playsInline
-                  preload="auto"
-                  className="w-full h-full"
-                  onLoadedMetadata={aoCarregarMetadata}
-                  onTimeUpdate={e => {
-                    const v = e.currentTarget
-                    setTempo(v.currentTime)
-                    if (pararEm.current !== null && v.currentTime >= pararEm.current) {
-                      pararEm.current = null
-                      v.pause()
-                    }
-                  }}
-                  onSeeked={e => setTempo(e.currentTarget.currentTime)}
-                />
-                {lance && podeEditar && (
-                  <div
-                    onClick={marcar}
-                    className="absolute inset-x-0 top-0 cursor-crosshair"
-                    style={{ bottom: ALTURA_CONTROLES }}
-                    title="Clique em cima do atleta para marcar onde ele está"
-                  />
-                )}
-                {lance && (
-                  <div className="absolute inset-0 pointer-events-none">
-                    {lance.marcacoes.map((m, i) => (
-                      <button
-                        key={i}
-                        type="button"
-                        onClick={() => removerMarcacao(i)}
-                        disabled={!podeEditar}
-                        title={podeEditar ? `Marca em ${mmss(m.t)} — clique para apagar` : `Marca em ${mmss(m.t)}`}
-                        aria-label={`Apagar marca em ${mmss(m.t)}`}
-                        className="group absolute w-9 h-9 -ml-[18px] -mt-[18px] grid place-items-center rounded-full border-2 border-amber-400 pointer-events-auto hover:border-red-500 hover:bg-red-500/25 disabled:pointer-events-none"
-                        style={{ left: `${m.x * 100}%`, top: `${m.y * 100}%` }}
-                      >
-                        <X className="w-4 h-4 text-red-400 opacity-0 group-hover:opacity-100" />
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
+              <QuadroMarcavel
+                videoRef={videoRef}
+                src={videoUrl}
+                dims={dims}
+                marcacoes={lance?.marcacoes ?? []}
+                podeEditar={!!lance && podeEditar}
+                onMarcacoes={definirMarcacoes}
+                onLoadedMetadata={aoCarregarMetadata}
+                onTempo={v => {
+                  setTempo(v.currentTime)
+                  if (pararEm.current !== null && v.currentTime >= pararEm.current) {
+                    pararEm.current = null
+                    v.pause()
+                  }
+                }}
+              />
 
               {lances.length > 0 && (
                 <ReguaDeCortes
