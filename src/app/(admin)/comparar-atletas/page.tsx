@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { Users, Printer, BarChart3, User } from 'lucide-react'
 import {
@@ -41,6 +41,91 @@ const principiosDefensivos = [
 ]
 const C1 = '#f59e0b', C2 = '#38bdf8'
 
+const calcularIdade = (dataNasc: string) => {
+  const hoje = new Date(); const nasc = new Date(dataNasc)
+  let idade = hoje.getFullYear() - nasc.getFullYear()
+  const m = hoje.getMonth() - nasc.getMonth()
+  if (m < 0 || (m === 0 && hoje.getDate() < nasc.getDate())) idade--
+  return idade
+}
+const getMediaGeral = (av: Avaliacao | null) => {
+  if (!av) return 0
+  const cbf = [av.forca, av.velocidade, av.tecnica, av.dinamica, av.inteligencia, av.um_contra_um, av.atitude, av.potencial]
+  return cbf.reduce((a, b) => a + b, 0) / cbf.length
+}
+
+const H2H = ({ label, a, b, decimals = 0 }: { label: string; a: number; b: number; decimals?: number }) => {
+  const tot = a + b, pa = tot ? (a / tot) * 100 : 50
+  const aWins = a > b, tie = a === b
+  const fmt = (n: number) => decimals ? n.toFixed(decimals).replace('.', ',') : String(n)
+  return (
+    <div>
+      <div className="flex items-center justify-between text-[11px] mb-1">
+        <span className={aWins && !tie ? 'font-semibold' : 'text-faint'} style={aWins && !tie ? { color: C1 } : undefined}>{fmt(a)}{aWins && !tie ? ' ◀' : ''}</span>
+        <span className="text-faint uppercase tracking-wider text-[10px]">{label}</span>
+        <span className={!aWins && !tie ? 'font-semibold' : 'text-faint'} style={!aWins && !tie ? { color: C2 } : undefined}>{!aWins && !tie ? '▶ ' : ''}{fmt(b)}</span>
+      </div>
+      <div className="h-2 rounded-full bg-app overflow-hidden flex">
+        <div style={{ width: `${pa}%`, background: C1 }} /><div style={{ width: `${100 - pa}%`, background: C2 }} />
+      </div>
+    </div>
+  )
+}
+
+const PlayerCard = ({ atleta, avaliacao, minutos, stats, cor }: { atleta: Atleta | null; avaliacao: Avaliacao | null; minutos: { total: number; jogos: number }; stats: { gols: number; assistencias: number }; cor: string }) => (
+  <Card padding="none" className="overflow-hidden" style={{ borderColor: atleta ? `${cor}66` : undefined }}>
+    {atleta ? (
+      <>
+        <div className="px-4 py-2" style={{ background: `${cor}22` }}>
+          <p className="font-semibold text-sm truncate" style={{ color: cor }}>{atleta.nome}</p>
+        </div>
+        <div className="p-4">
+          <div className="flex gap-3">
+            <div className="w-16 h-16 rounded-lg bg-app overflow-hidden grid place-items-center shrink-0">
+              {atleta.foto_url ? (
+                <img src={atleta.foto_url} alt={atleta.nome} className="w-full h-full object-cover" />
+              ) : <Users className="w-7 h-7 text-faint" />}
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 mb-0.5">
+                {atleta.clubes?.escudo_url && (
+                  <img src={atleta.clubes.escudo_url} alt="" className="w-4 h-4 object-contain" />
+                )}
+                <span className="text-xs text-soft truncate">{atleta.clubes?.nome}</span>
+              </div>
+              <p className="text-sm font-medium text-strong">{atleta.posicao}</p>
+              <p className="text-xs text-soft">{atleta.categoria}</p>
+            </div>
+            {avaliacao && (
+              <div className="text-right shrink-0">
+                <p className="text-[10px] text-faint uppercase">Média</p>
+                <p className="text-2xl font-bold tabular-nums" style={{ color: cor }}>{getMediaGeral(avaliacao).toFixed(1).replace('.', ',')}</p>
+              </div>
+            )}
+          </div>
+          <div className="grid grid-cols-4 gap-2 mt-4 text-center">
+            {[['Idade', calcularIdade(atleta.data_nascimento)], ['Altura', atleta.altura || '—'], ['Peso', atleta.peso || '—'], ['Pé', atleta.pe_dominante?.charAt(0).toUpperCase() || '—']].map(([lab, v]) => (
+              <div key={lab} className="bg-app rounded-lg py-2">
+                <p className="text-base font-bold text-strong tabular-nums">{v}</p>
+                <p className="text-[9px] text-faint uppercase tracking-wide">{lab}</p>
+              </div>
+            ))}
+          </div>
+          {(minutos.total > 0 || stats.gols > 0 || stats.assistencias > 0) && (
+            <div className="grid grid-cols-3 gap-2 mt-3 text-center">
+              <div className="bg-app rounded-lg py-2"><p className="text-base font-bold text-strong tabular-nums">{minutos.total}′</p><p className="text-[9px] text-faint">{minutos.jogos} jogos</p></div>
+              <div className="bg-app rounded-lg py-2"><p className="text-base font-bold text-positive tabular-nums">{stats.gols}</p><p className="text-[9px] text-faint">Gols</p></div>
+              <div className="bg-app rounded-lg py-2"><p className="text-base font-bold text-info tabular-nums">{stats.assistencias}</p><p className="text-[9px] text-faint">Assist.</p></div>
+            </div>
+          )}
+        </div>
+      </>
+    ) : (
+      <div className="p-8 text-center text-faint"><User className="w-10 h-10 mx-auto mb-2 opacity-50" /><p className="text-sm">Selecione um atleta</p></div>
+    )}
+  </Card>
+)
+
 export default function CompararAtletasPage() {
   const [atletas, setAtletas] = useState<Atleta[]>([])
   const [atleta1, setAtleta1] = useState<Atleta | null>(null)
@@ -55,13 +140,15 @@ export default function CompararAtletasPage() {
   const [loading, setLoading] = useState(true)
   const supabase = createClient()
 
-  useEffect(() => { loadAtletas() }, [])
+  useEffect(() => {
+    const loadAtletas = async () => {
+      const { data } = await supabase.from('atletas').select('*, clubes(nome, escudo_url)').order('nome')
+      if (data) setAtletas(data)
+      setLoading(false)
+    }
+    loadAtletas()
+  }, [supabase])
 
-  const loadAtletas = async () => {
-    const { data } = await supabase.from('atletas').select('*, clubes(nome, escudo_url)').order('nome')
-    if (data) setAtletas(data)
-    setLoading(false)
-  }
   const loadAvaliacao = async (atletaId: string, setter: (a: Avaliacao | null) => void) => {
     const { data } = await supabase.from('avaliacoes_atleta').select('*').eq('atleta_id', atletaId).order('data_avaliacao', { ascending: false }).limit(1).single()
     setter(data)
@@ -86,18 +173,6 @@ export default function CompararAtletasPage() {
     else { setAv(null); setMin({ total: 0, jogos: 0 }); setSt({ gols: 0, assistencias: 0 }) }
   }
 
-  const calcularIdade = (dataNasc: string) => {
-    const hoje = new Date(); const nasc = new Date(dataNasc)
-    let idade = hoje.getFullYear() - nasc.getFullYear()
-    const m = hoje.getMonth() - nasc.getMonth()
-    if (m < 0 || (m === 0 && hoje.getDate() < nasc.getDate())) idade--
-    return idade
-  }
-  const getMediaGeral = (av: Avaliacao | null) => {
-    if (!av) return 0
-    const cbf = [av.forca, av.velocidade, av.tecnica, av.dinamica, av.inteligencia, av.um_contra_um, av.atitude, av.potencial]
-    return cbf.reduce((a, b) => a + b, 0) / cbf.length
-  }
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const val = (av: Avaliacao | null, k: string) => (av ? (av as any)[k] || 0 : 0)
 
@@ -131,78 +206,6 @@ export default function CompararAtletasPage() {
   const views: { id: 'cbf' | 'ofensivo' | 'defensivo' | 'todos'; label: string }[] = [
     { id: 'cbf', label: 'Dimensões CBF' }, { id: 'ofensivo', label: 'Ofensivos' }, { id: 'defensivo', label: 'Defensivos' }, { id: 'todos', label: 'Todos' },
   ]
-
-  const H2H = ({ label, a, b, decimals = 0 }: { label: string; a: number; b: number; decimals?: number }) => {
-    const tot = a + b, pa = tot ? (a / tot) * 100 : 50
-    const aWins = a > b, tie = a === b
-    const fmt = (n: number) => decimals ? n.toFixed(decimals).replace('.', ',') : String(n)
-    return (
-      <div>
-        <div className="flex items-center justify-between text-[11px] mb-1">
-          <span className={aWins && !tie ? 'font-semibold' : 'text-faint'} style={aWins && !tie ? { color: C1 } : undefined}>{fmt(a)}{aWins && !tie ? ' ◀' : ''}</span>
-          <span className="text-faint uppercase tracking-wider text-[10px]">{label}</span>
-          <span className={!aWins && !tie ? 'font-semibold' : 'text-faint'} style={!aWins && !tie ? { color: C2 } : undefined}>{!aWins && !tie ? '▶ ' : ''}{fmt(b)}</span>
-        </div>
-        <div className="h-2 rounded-full bg-app overflow-hidden flex">
-          <div style={{ width: `${pa}%`, background: C1 }} /><div style={{ width: `${100 - pa}%`, background: C2 }} />
-        </div>
-      </div>
-    )
-  }
-
-  const PlayerCard = ({ atleta, avaliacao, minutos, stats, cor }: { atleta: Atleta | null; avaliacao: Avaliacao | null; minutos: { total: number; jogos: number }; stats: { gols: number; assistencias: number }; cor: string }) => (
-    <Card padding="none" className="overflow-hidden" style={{ borderColor: atleta ? `${cor}66` : undefined }}>
-      {atleta ? (
-        <>
-          <div className="px-4 py-2" style={{ background: `${cor}22` }}>
-            <p className="font-semibold text-sm truncate" style={{ color: cor }}>{atleta.nome}</p>
-          </div>
-          <div className="p-4">
-            <div className="flex gap-3">
-              <div className="w-16 h-16 rounded-lg bg-app overflow-hidden grid place-items-center shrink-0">
-                {atleta.foto_url ? (
-                  <img src={atleta.foto_url} alt={atleta.nome} className="w-full h-full object-cover" />
-                ) : <Users className="w-7 h-7 text-faint" />}
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1.5 mb-0.5">
-                  {atleta.clubes?.escudo_url && (
-                    <img src={atleta.clubes.escudo_url} alt="" className="w-4 h-4 object-contain" />
-                  )}
-                  <span className="text-xs text-soft truncate">{atleta.clubes?.nome}</span>
-                </div>
-                <p className="text-sm font-medium text-strong">{atleta.posicao}</p>
-                <p className="text-xs text-soft">{atleta.categoria}</p>
-              </div>
-              {avaliacao && (
-                <div className="text-right shrink-0">
-                  <p className="text-[10px] text-faint uppercase">Média</p>
-                  <p className="text-2xl font-bold tabular-nums" style={{ color: cor }}>{getMediaGeral(avaliacao).toFixed(1).replace('.', ',')}</p>
-                </div>
-              )}
-            </div>
-            <div className="grid grid-cols-4 gap-2 mt-4 text-center">
-              {[['Idade', calcularIdade(atleta.data_nascimento)], ['Altura', atleta.altura || '—'], ['Peso', atleta.peso || '—'], ['Pé', atleta.pe_dominante?.charAt(0).toUpperCase() || '—']].map(([lab, v]) => (
-                <div key={lab} className="bg-app rounded-lg py-2">
-                  <p className="text-base font-bold text-strong tabular-nums">{v}</p>
-                  <p className="text-[9px] text-faint uppercase tracking-wide">{lab}</p>
-                </div>
-              ))}
-            </div>
-            {(minutos.total > 0 || stats.gols > 0 || stats.assistencias > 0) && (
-              <div className="grid grid-cols-3 gap-2 mt-3 text-center">
-                <div className="bg-app rounded-lg py-2"><p className="text-base font-bold text-strong tabular-nums">{minutos.total}′</p><p className="text-[9px] text-faint">{minutos.jogos} jogos</p></div>
-                <div className="bg-app rounded-lg py-2"><p className="text-base font-bold text-positive tabular-nums">{stats.gols}</p><p className="text-[9px] text-faint">Gols</p></div>
-                <div className="bg-app rounded-lg py-2"><p className="text-base font-bold text-info tabular-nums">{stats.assistencias}</p><p className="text-[9px] text-faint">Assist.</p></div>
-              </div>
-            )}
-          </div>
-        </>
-      ) : (
-        <div className="p-8 text-center text-faint"><User className="w-10 h-10 mx-auto mb-2 opacity-50" /><p className="text-sm">Selecione um atleta</p></div>
-      )}
-    </Card>
-  )
 
   if (loading) return <div className="flex justify-center py-16"><Spinner size="lg" label="Carregando..." /></div>
 

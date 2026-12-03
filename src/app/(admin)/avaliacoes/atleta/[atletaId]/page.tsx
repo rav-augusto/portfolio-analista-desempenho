@@ -78,27 +78,28 @@ export default function AvaliacoesAtletaPage() {
   const [deleting, setDeleting] = useState(false)
   const supabase = createClient()
 
-  useEffect(() => { loadData() }, [atletaId]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  const loadData = async () => {
-    const [respAtleta, respAvaliacoes, respRapidas] = await Promise.all([
-      supabase.from('atletas').select('id, nome, posicao, foto_url, data_nascimento, clubes(nome)').eq('id', atletaId).single(),
-      supabase
-        .from('avaliacoes_atleta')
-        .select(`id, data_avaliacao, tipo, contexto_treino, minutos_jogados, gols, assistencias, forca, velocidade, tecnica, dinamica, inteligencia, um_contra_um, atitude, potencial, penetracao, cobertura_ofensiva, espaco_com_bola, espaco_sem_bola, mobilidade, unidade_ofensiva, contencao, cobertura_defensiva, equilibrio_recuperacao, equilibrio_defensivo, concentracao_def, unidade_defensiva, altura_avaliacao, peso_avaliacao, envergadura, velocidade_10m, velocidade_30m, salto_vertical, agilidade_teste, yoyo_nivel, yoyo_distancia, idade_biologica, estagio_phv, sentar_alcancar, jogos(adversario, data_jogo)`)
-        .eq('atleta_id', atletaId)
-        .order('data_avaliacao', { ascending: false }),
-      supabase
-        .from('avaliacoes_rapidas')
-        .select('id, data_avaliacao, faixa, notas')
-        .eq('atleta_id', atletaId)
-        .order('data_avaliacao', { ascending: false }),
-    ])
-    if (respAtleta.data) setAtleta(respAtleta.data)
-    if (respAvaliacoes.data) setAvaliacoes(respAvaliacoes.data)
-    if (respRapidas.data) setAvaliacoesRapidas(respRapidas.data as AvaliacaoRapidaItem[])
-    setLoading(false)
-  }
+  useEffect(() => {
+    const loadData = async () => {
+      const [respAtleta, respAvaliacoes, respRapidas] = await Promise.all([
+        supabase.from('atletas').select('id, nome, posicao, foto_url, data_nascimento, clubes(nome)').eq('id', atletaId).single(),
+        supabase
+          .from('avaliacoes_atleta')
+          .select(`id, data_avaliacao, tipo, contexto_treino, minutos_jogados, gols, assistencias, forca, velocidade, tecnica, dinamica, inteligencia, um_contra_um, atitude, potencial, penetracao, cobertura_ofensiva, espaco_com_bola, espaco_sem_bola, mobilidade, unidade_ofensiva, contencao, cobertura_defensiva, equilibrio_recuperacao, equilibrio_defensivo, concentracao_def, unidade_defensiva, altura_avaliacao, peso_avaliacao, envergadura, velocidade_10m, velocidade_30m, salto_vertical, agilidade_teste, yoyo_nivel, yoyo_distancia, idade_biologica, estagio_phv, sentar_alcancar, jogos(adversario, data_jogo)`)
+          .eq('atleta_id', atletaId)
+          .order('data_avaliacao', { ascending: false }),
+        supabase
+          .from('avaliacoes_rapidas')
+          .select('id, data_avaliacao, faixa, notas')
+          .eq('atleta_id', atletaId)
+          .order('data_avaliacao', { ascending: false }),
+      ])
+      if (respAtleta.data) setAtleta(respAtleta.data)
+      if (respAvaliacoes.data) setAvaliacoes(respAvaliacoes.data)
+      if (respRapidas.data) setAvaliacoesRapidas(respRapidas.data as AvaliacaoRapidaItem[])
+      setLoading(false)
+    }
+    loadData()
+  }, [atletaId, supabase])
 
   // ---- Boletim rapido (modulo Escolinha) ----
   const gerarBoletimRapido = () => {
