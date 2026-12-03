@@ -294,37 +294,51 @@ export function QuadroMarcavel({
           onPointerCancel={aoSoltar}
           onPointerLeave={() => { if (arrastando.current === null) setMira(null) }}
         >
-          {marcacoes.map((m, i) => (
-            <div
-              key={i}
-              className="absolute pointer-events-none"
-              style={{ left: `${m.x * 100}%`, top: `${m.y * 100}%` }}
-            >
-              {/* Anel vazado com ponto no centro: o anel acha a marca de
-                  longe, o ponto diz o pixel exato. Um disco cheio de 36px
-                  cobria o jogador que ele está tentando mirar. */}
-              <div className="absolute -translate-x-1/2 -translate-y-1/2 w-6 h-6 rounded-full border-2 border-amber-400 shadow-[0_0_0_1px_rgba(0,0,0,0.7)]" />
-              <div className="absolute -translate-x-1/2 -translate-y-1/2 w-1 h-1 rounded-full bg-amber-400" />
-              <span className="absolute -translate-x-1/2 -translate-y-[22px] text-[10px] font-bold text-amber-400 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">
-                {i + 1}
-              </span>
-              {podeEditar && (
-                /* Apagar onde a marca esta, nao num painel do outro lado da
-                   tela. O stopPropagation e obrigatorio: sem ele o
-                   pointerdown desce pra camada e vira arrasto. */
-                <button
-                  type="button"
-                  onPointerDown={e => { e.stopPropagation(); e.preventDefault() }}
-                  onClick={e => { e.stopPropagation(); apagar(i) }}
-                  aria-label={`Apagar a marca ${i + 1}`}
-                  title="Apagar esta marca"
-                  className="absolute left-2.5 -top-3.5 pointer-events-auto w-5 h-5 grid place-items-center rounded-full bg-app/90 border border-line text-faint hover:text-red-500 hover:border-red-500"
-                >
-                  <X className="w-3 h-3" />
-                </button>
-              )}
-            </div>
-          ))}
+          {marcacoes.map((m, i) => {
+            // Marca de OUTRO instante vira um pontinho. Com o atleta
+            // seguido nos dez quadros, desenhar todas por cima do video
+            // empilhava dez aneis e dez botoes de apagar no mesmo canto —
+            // e ai nao dava pra conferir se a deste quadro esta' no
+            // menino certo, que e' justamente o que precisa ser conferido.
+            const desta = Math.abs(m.t - tempo) <= 0.4
+            return (
+              <div
+                key={i}
+                className="absolute pointer-events-none"
+                style={{ left: `${m.x * 100}%`, top: `${m.y * 100}%` }}
+              >
+                {desta ? (
+                  <>
+                    {/* Anel vazado com ponto no centro: o anel acha a marca de
+                        longe, o ponto diz o pixel exato. Um disco cheio de 36px
+                        cobria o jogador que ele está tentando mirar. */}
+                    <div className="absolute -translate-x-1/2 -translate-y-1/2 w-6 h-6 rounded-full border-2 border-amber-400 shadow-[0_0_0_1px_rgba(0,0,0,0.7)]" />
+                    <div className="absolute -translate-x-1/2 -translate-y-1/2 w-1 h-1 rounded-full bg-amber-400" />
+                    <span className="absolute -translate-x-1/2 -translate-y-[22px] text-[10px] font-bold text-amber-400 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">
+                      {i + 1}
+                    </span>
+                    {podeEditar && (
+                      /* Apagar onde a marca esta, nao num painel do outro lado da
+                         tela. O stopPropagation e obrigatorio: sem ele o
+                         pointerdown desce pra camada e vira arrasto. */
+                      <button
+                        type="button"
+                        onPointerDown={e => { e.stopPropagation(); e.preventDefault() }}
+                        onClick={e => { e.stopPropagation(); apagar(i) }}
+                        aria-label={`Apagar a marca ${i + 1}`}
+                        title="Apagar esta marca"
+                        className="absolute left-2.5 -top-3.5 pointer-events-auto w-5 h-5 grid place-items-center rounded-full bg-app/90 border border-line text-faint hover:text-red-500 hover:border-red-500"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  <div className="absolute -translate-x-1/2 -translate-y-1/2 w-1.5 h-1.5 rounded-full bg-amber-400/35 shadow-[0_0_0_1px_rgba(0,0,0,0.5)]" />
+                )}
+              </div>
+            )
+          })}
         </div>
 
         {podeEditar && mira && (

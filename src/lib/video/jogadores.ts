@@ -380,12 +380,19 @@ function centro(c: CaixaJogador) {
   return { x: c.x + c.w / 2, y: c.y + c.h / 2 }
 }
 
-function custoEntre(a: CaixaJogador, b: CaixaJogador, passos: number): number {
-  const ca = centro(a)
+function custoEntre(
+  a: CaixaJogador,
+  b: CaixaJogador,
+  passos: number,
+  previsto: { x: number; y: number },
+): number {
   const cb = centro(b)
   // Distancia medida em ALTURAS DE JOGADOR: vale igual perto e longe da
-  // camera, onde a mesma distancia no campo da' pixels diferentes.
-  const d = Math.hypot(cb.x - ca.x, cb.y - ca.y) / Math.max(a.h, 1e-6) / Math.max(1, passos)
+  // camera, onde a mesma distancia no campo da' pixels diferentes. E
+  // medida a partir de ONDE ELE DEVERIA ESTAR, nao de onde estava: num
+  // lance em que o atleta arranca, o grupo que ele deixou pra tras fica
+  // mais perto da posicao antiga do que ele proprio.
+  const d = Math.hypot(cb.x - previsto.x, cb.y - previsto.y) / Math.max(a.h, 1e-6) / Math.max(1, passos)
   const ds = Math.abs(b.h - a.h) / Math.max(a.h, 1e-6)
   let dc = 0
   if (a.cor && b.cor) {
@@ -413,16 +420,31 @@ export function seguirPorQuadros(
   const andar = (de: number, passo: number) => {
     let ref = ancora
     let desde = 0
+    // Velocidade por quadro, em fracao de tela. Comeca em zero e so'
+    // aparece depois do segundo ponto aceito.
+    let vx = 0
+    let vy = 0
     for (let i = de; i >= 0 && i < porQuadro.length; i += passo) {
       desde++
       const cands = porQuadro[i]
       if (!cands.length) continue
-      const custos = cands.map(c => ({ c, v: custoEntre(ref, c, desde) })).sort((a, b) => a.v - b.v)
+      const ca = centro(ref)
+      const previsto = { x: ca.x + vx * desde, y: ca.y + vy * desde }
+      const custos = cands
+        .map(c => ({ c, v: custoEntre(ref, c, desde, previsto) }))
+        .sort((a, b) => a.v - b.v)
       const melhor = custos[0]
       const segundo = custos[1]
       if (melhor.v > CUSTO_MAXIMO) continue
       if (segundo && segundo.v < melhor.v * MARGEM) continue // empate: nao chuta
       saida[i] = { caixa: melhor.c, custo: melhor.v }
+      const cm = centro(melhor.c)
+      // Suaviza: um salto de deteccao nao pode virar velocidade pro
+      // resto do lance, mas uma arrancada real precisa aparecer rapido.
+      const nvx = (cm.x - ca.x) / desde
+      const nvy = (cm.y - ca.y) / desde
+      vx = nvx * 0.7 + vx * 0.3
+      vy = nvy * 0.7 + vy * 0.3
       ref = melhor.c
       desde = 0
     }
