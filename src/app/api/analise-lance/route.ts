@@ -56,7 +56,11 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Seu perfil não tem acesso à leitura de lance.' }, { status: 403 })
   }
 
-  const apiKey = process.env.ANTHROPIC_API_KEY
+  // A Vercel guarda o valor exatamente como foi colado. Um espaco ou uma
+  // quebra de linha invisivel no fim vira 401 "invalid x-api-key", e como
+  // o campo e' do tipo Secret nao da' pra conferir o que esta' la'.
+  const apiKeyBruto = process.env.ANTHROPIC_API_KEY
+  const apiKey = apiKeyBruto?.trim()
   if (!apiKey) {
     return NextResponse.json(
       { error: 'Análise por IA não configurada. Adicione ANTHROPIC_API_KEY nas variáveis de ambiente da Vercel.' },
@@ -161,6 +165,39 @@ export async function POST(req: NextRequest) {
     })
   } catch (e) {
     const msg = e instanceof Error ? e.message : 'Erro ao gerar leitura.'
+    // 401 aqui e' quase sempre valor colado errado na variavel de ambiente,
+    // e o campo e' Secret: ninguem, nem o dono da conta, consegue olhar o
+    // que esta' gravado. Entao a rota descreve o FORMATO do que recebeu —
+    // tamanho e prefixo nao sao segredo, e sao justamente o que separa
+    // "chave truncada na colagem" de "chave errada".
+    if (msg.includes('401') || msg.includes('authentication_error')) {
+      return NextResponse.json(
+        { error: `Falha na IA: ${msg} — ${diagnosticoDaChave(apiKeyBruto)}` },
+        { status: 502 }
+      )
+    }
     return NextResponse.json({ error: `Falha na IA: ${msg}` }, { status: 502 })
   }
+}
+
+/**
+ * Descreve a chave sem revelar nenhum caractere dela: so' o bastante pra
+ * distinguir valor truncado de valor errado.
+ */
+function diagnosticoDaChave(bruto: string | undefined): string {
+  if (!bruto) return 'e a ANTHROPIC_API_KEY chegou vazia nesta função.'
+  const limpo = bruto.trim()
+  const notas: string[] = [`tem ${limpo.length} caracteres`]
+  if (!limpo.startsWith('sk-ant-')) {
+    notas.push('NÃO começa com sk-ant- (valor errado no campo)')
+  } else {
+    notas.push(`começa com ${limpo.slice(0, 11)}`)
+  }
+  if (limpo.length !== bruto.length) notas.push('veio com espaço ou quebra de linha nas pontas (removidos agora)')
+  const temBranco = [...limpo].some(c => c.trim() === '')
+  if (temBranco) notas.push('tem espaço ou quebra de linha NO MEIO do valor')
+  return (
+    `a chave que chegou nesta função ${notas.join(', ')}. ` +
+    'Uma chave inteira tem por volta de 108 caracteres: bem menos que isso quer dizer que foi cortada na colagem.'
+  )
 }
