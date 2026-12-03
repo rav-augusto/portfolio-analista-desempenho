@@ -20,6 +20,7 @@ import { DecisaoEditor, DECISOES, type Decisao } from '@/components/analise-vide
 import { AlternativaIA } from '@/components/analise-video/AlternativaIA'
 import { Ditado } from '@/components/analise-video/Ditado'
 import { PerguntasIA } from '@/components/analise-video/PerguntasIA'
+import { TiraDeQuadros } from '@/components/analise-video/TiraDeQuadros'
 import { QuadroMarcavel } from '@/components/analise-video/QuadroMarcavel'
 import { rastrearAtleta, posicaoEm, type PontoRastro } from '@/lib/video/rastreio'
 import { NotasDoLance, PainelAoVivo, type NotaAnalista } from '@/components/analise-video/NotasDoLance'
@@ -34,7 +35,13 @@ import {
   Merge, X, Play, Route, Eraser,
 } from 'lucide-react'
 
-type Marcacao = { t: number; x: number; y: number }
+type Marcacao = {
+  t: number
+  x: number
+  y: number
+  /** O que o analista anotou sobre ESTE instante do lance. */
+  nota?: string
+}
 
 type Lance = {
   id: string
@@ -564,6 +571,7 @@ export default function EditorAnaliseVideo() {
       // precisa saber que ali pode ter errado o jogador.
       const quadrosAuto = amostra.flatMap((q, i) => (q.auto && (q.conf ?? 1) < 0.45 ? [i + 1] : []))
       const temposQuadros = amostra.map(q => q.t - lance.inicio_s)
+      const notasQuadros = amostra.map(q => q.nota ?? null)
 
       // Teto de corpo de funcao serverless na Vercel e' 4,5 MB. Estourar
       // devolve uma pagina de erro da plataforma, nao JSON — o handler
@@ -601,6 +609,7 @@ export default function EditorAnaliseVideo() {
             quadros_recorte: quadrosRecorte,
             quadros_incertos: quadrosAuto,
             tempos_quadros: temposQuadros,
+            notas_quadros: notasQuadros,
             relato_analista: lance.leitura_analista,
             benchmark: bench,
             // As correcoes dos OUTROS lances deste trabalho. O lance
@@ -776,6 +785,19 @@ export default function EditorAnaliseVideo() {
                   }
                 }}
               />
+
+              {lance && (
+                <div className="mt-3">
+                  <TiraDeQuadros
+                    videoRef={videoRef}
+                    inicio={lance.inicio_s}
+                    fim={lance.fim_s}
+                    marcacoes={lance.marcacoes}
+                    onMarcacoes={definirMarcacoes}
+                    podeEditar={podeEditar}
+                  />
+                </div>
+              )}
 
               {lances.length > 0 && (
                 <ReguaDeCortes

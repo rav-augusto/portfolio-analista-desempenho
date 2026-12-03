@@ -5,7 +5,7 @@ import { cn } from '@/lib/utils/cn'
 import { Play, Pause, Rewind, FastForward, Crosshair, X, Eraser } from 'lucide-react'
 import { posicaoEm, type PontoRastro } from '@/lib/video/rastreio'
 
-export type Marcacao = { t: number; x: number; y: number }
+export type Marcacao = { t: number; x: number; y: number; nota?: string }
 
 /** Distância em pixels dentro da qual o toque pega uma marca já existente. */
 const RAIO_PEGADA = 26

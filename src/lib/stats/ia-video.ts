@@ -113,6 +113,12 @@ export type ContextoLance = {
   /** Quais quadros sao recorte ampliado, e nao o campo inteiro. */
   quadros_recorte?: number[]
   /**
+   * O que o analista anotou sobre cada quadro, na mesma ordem. E' a
+   * informacao mais confiavel que esta chamada carrega: ele viu o
+   * lance, a camera nao mostra.
+   */
+  notas_quadros?: (string | null)[]
+  /**
    * Quadros em que o circulo foi posto pelo rastreador com pouca
    * confianca. Dizer isso e' obrigatorio: um circulo no jogador errado
    * faz a leitura inteira descrever outro menino.
@@ -249,8 +255,19 @@ export function montarPromptLance(c: ContextoLance, totalQuadros: number): strin
       if (recortes.has(n)) notas.push('recorte ampliado do atleta neste instante')
       else if (incertos.has(n)) notas.push('círculo automático, posição DUVIDOSA')
       else if (marcados.has(n)) notas.push('círculo laranja em cima dele: é este jogador')
+      const anotado = c.notas_quadros?.[i]?.trim()
+      if (anotado) notas.push(`O ANALISTA ANOTOU: "${anotado}"`)
       linhas.push(`- quadro ${n} — ${t.toFixed(1)}s${notas.length ? ` (${notas.join('; ')})` : ''}`)
     })
+    if (c.notas_quadros?.some(n => n?.trim())) {
+      linhas.push(
+        'As anotações marcadas como O ANALISTA ANOTOU são dele, quadro a quadro, e valem mais que a ' +
+        'sua leitura da imagem: ele estava no jogo e a câmera está a quarenta metros. Elas são BASE ' +
+        'para a nota — uma dimensão coberta por elas não vai para "sem_base". Monte a narrativa do ' +
+        'lance encaixando as anotações na linha do tempo, e use a imagem para o que ela acrescenta ' +
+        '(posição no campo, quem estava perto, para onde o bloco se deslocou).'
+      )
+    }
     linhas.push(
       'Trate isso como uma sequência, não como fotos soltas: compare a posição dele entre um quadro e o ' +
       'seguinte para falar de deslocamento, de quando ele aparece e de como a jogada evolui. Entre dois ' +

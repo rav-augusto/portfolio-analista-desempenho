@@ -588,6 +588,8 @@ export type QuadroAmostrado = {
   auto?: boolean
   /** Confianca do rastreador neste instante, de -1 a 1. */
   conf?: number
+  /** O que o analista anotou sobre ESTE instante. */
+  nota?: string
 }
 
 /**
@@ -607,11 +609,12 @@ export async function amostrarLance(
   video: HTMLVideoElement,
   inicio: number,
   fim: number,
-  marcacoes: { t: number; x: number; y: number }[],
+  marcacoes: { t: number; x: number; y: number; nota?: string }[],
   opts: {
     alvo?: number
     intervaloMin?: number
-    maxMarcas?: number
+    /** Quantos instantes marcados ganham tambem o recorte ampliado. */
+    maxRecortes?: number
     /**
      * Onde o atleta esta' num instante qualquer, segundo o rastreador.
      * Entra como funcao, e nao como lista, pra esta camada nao precisar
@@ -622,24 +625,17 @@ export async function amostrarLance(
     aoProgredir?: (feitos: number, total: number) => void
   } = {}
 ): Promise<QuadroAmostrado[]> {
-  const alvo = opts.alvo ?? 10
-  const intervaloMin = opts.intervaloMin ?? 0.5
-  const dur = Math.max(0, fim - inicio)
-  const n = Math.max(2, Math.min(alvo, Math.floor(dur / intervaloMin) + 1))
-
-  // Encolhe as pontas: o primeiro e o ultimo quadro de um corte pegam
-  // com frequencia o fim da jogada anterior ou o comeco da seguinte.
-  const margem = Math.min(0.15, dur * 0.04)
-  const a = inicio + margem
-  const b = Math.max(a, fim - margem)
-  const tempos: number[] = []
-  for (let i = 0; i < n; i++) tempos.push(a + ((b - a) * i) / (n - 1))
+  const tempos = temposDoLance(inicio, fim, opts.alvo, opts.intervaloMin)
 
   // Cada marcacao toma o lugar do quadro amostrado mais proximo dela:
   // duas imagens do mesmo instante nao acrescentam nada, e o lugar dela
   // na linha do tempo e' exatamente onde o analista olhou.
-  const doAnalista = new Map<number, { x: number; y: number }>()
-  for (const m of marcacoes.slice(0, opts.maxMarcas ?? 4)) {
+  //
+  // TODAS as marcacoes entram, nao so' as quatro primeiras: quando o
+  // analista percorre o lance quadro a quadro, sao dez cliques exatos —
+  // e posicao exata em todo quadro e' o que o rastreador nunca vai dar.
+  const doAnalista = new Map<number, { x: number; y: number; nota?: string }>()
+  for (const m of marcacoes) {
     let melhor = -1
     for (let i = 0; i < tempos.length; i++) {
       if (doAnalista.has(i)) continue
@@ -647,8 +643,14 @@ export async function amostrarLance(
     }
     if (melhor < 0) break
     tempos[melhor] = m.t
-    doAnalista.set(melhor, { x: m.x, y: m.y })
+    doAnalista.set(melhor, { x: m.x, y: m.y, nota: m.nota })
   }
+
+  // O recorte ampliado custa um quadro a mais cada um, entao nao
+  // acompanha todas as marcacoes: so' as primeiras.
+  const comRecorte = new Set(
+    [...doAnalista.keys()].sort((i, j) => i - j).slice(0, opts.maxRecortes ?? 3)
+  )
 
   const saida: QuadroAmostrado[] = []
   for (let i = 0; i < tempos.length; i++) {
@@ -656,9 +658,11 @@ export async function amostrarLance(
     const marca = doAnalista.get(i)
     if (marca) {
       const inteiro = await extrairQuadroComMarca(video, t, marca)
-      saida.push({ dataUrl: inteiro.dataUrl, t, marcado: true, recorte: false })
-      const zoom = await extrairRecorte(video, t, marca)
-      saida.push({ dataUrl: zoom.dataUrl, t, marcado: true, recorte: true })
+      saida.push({ dataUrl: inteiro.dataUrl, t, marcado: true, recorte: false, nota: marca.nota })
+      if (comRecorte.has(i)) {
+        const zoom = await extrairRecorte(video, t, marca)
+        saida.push({ dataUrl: zoom.dataUrl, t, marcado: true, recorte: true, nota: marca.nota })
+      }
     } else {
       // Sem clique neste instante, mas com rastro: o circulo sai do
       // rastreador. E' isso que faz a IA parar de perder o jogador entre
@@ -677,4 +681,25 @@ export async function amostrarLance(
     opts.aoProgredir?.(i + 1, tempos.length)
   }
   return saida
+}
+
+/**
+ * Os instantes em que o lance e' amostrado.
+ *
+ * Exportada porque a tira de quadros precisa mostrar na tela exatamente
+ * os mesmos quadros que vao para a IA: se o analista anota "no quadro 3
+ * ele dominou" e o quadro 3 dele nao for o quadro 3 dela, a anotacao
+ * aponta para o instante errado.
+ */
+export function temposDoLance(inicio: number, fim: number, alvo = 10, intervaloMin = 0.5): number[] {
+  const dur = Math.max(0, fim - inicio)
+  const n = Math.max(2, Math.min(alvo, Math.floor(dur / intervaloMin) + 1))
+  // Encolhe as pontas: o primeiro e o ultimo quadro de um corte pegam
+  // com frequencia o fim da jogada anterior ou o comeco da seguinte.
+  const margem = Math.min(0.15, dur * 0.04)
+  const a = inicio + margem
+  const b = Math.max(a, fim - margem)
+  const tempos: number[] = []
+  for (let i = 0; i < n; i++) tempos.push(Number((a + ((b - a) * i) / (n - 1)).toFixed(3)))
+  return tempos
 }
