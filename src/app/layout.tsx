@@ -38,6 +38,11 @@ export default function RootLayout({
       <head>
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+        {/* A regra fala de pages/_document.js, que o App Router nao tem: este
+            head e' o do layout raiz, entao a fonte carrega em TODA pagina.
+            O upgrade de verdade seria next/font/google (auto-hospedado, sem
+            ida ao Google), nao mover o link. */}
+        {/* eslint-disable-next-line @next/next/no-page-custom-font */}
         <link
           rel="stylesheet"
           href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap"

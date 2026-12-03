@@ -82,10 +82,10 @@ export async function POST(request: Request) {
     })
 
     // Build email content
-    const clubeNome = atleta.clubes ? (atleta.clubes as any).nome : 'Seu clube'
-    const jogoInfo = avaliacao.jogos
-      ? `Jogo: vs ${(avaliacao.jogos as any).adversario}`
-      : `Tipo: ${avaliacao.tipo}`
+    const clube = atleta.clubes as { nome?: string } | null
+    const clubeNome = clube?.nome ?? 'Seu clube'
+    const jogo = avaliacao.jogos as { adversario?: string } | null
+    const jogoInfo = jogo?.adversario ? `Jogo: vs ${jogo.adversario}` : `Tipo: ${avaliacao.tipo}`
 
     const emailHtml = `
 <!DOCTYPE html>
@@ -214,7 +214,7 @@ export async function POST(request: Request) {
       message: 'Email enviado com sucesso',
       email_id: result.id
     })
-  } catch (error: any) {
+  } catch (error) {
     console.error('Error in POST /api/email/nova-avaliacao:', error)
     return NextResponse.json({ error: 'Erro interno do servidor' }, { status: 500 })
   }

@@ -102,7 +102,7 @@ export async function POST(request: Request) {
       user: newUser,
       message: 'Usuario criado com sucesso!'
     })
-  } catch (error: any) {
+  } catch (error) {
     console.error('Error in POST /api/usuarios:', error)
     return NextResponse.json({ error: 'Erro interno do servidor' }, { status: 500 })
   }
@@ -137,7 +137,7 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ error: 'ID do usuario e obrigatorio' }, { status: 400 })
     }
 
-    const updateData: Record<string, any> = {}
+    const updateData: { nome?: string; role?: string; atleta_id?: string | null; ativo?: boolean } = {}
     if (nome !== undefined) updateData.nome = nome
     if (role !== undefined) updateData.role = role
     if (atleta_id !== undefined) updateData.atleta_id = atleta_id
@@ -155,7 +155,7 @@ export async function PATCH(request: Request) {
     }
 
     return NextResponse.json({ success: true, user: updatedUser })
-  } catch (error: any) {
+  } catch (error) {
     console.error('Error in PATCH /api/usuarios:', error)
     return NextResponse.json({ error: 'Erro interno do servidor' }, { status: 500 })
   }
