@@ -113,6 +113,12 @@ export type ContextoLance = {
   /** Quais quadros sao recorte ampliado, e nao o campo inteiro. */
   quadros_recorte?: number[]
   /**
+   * Quadros em que o circulo foi posto pelo rastreador com pouca
+   * confianca. Dizer isso e' obrigatorio: um circulo no jogador errado
+   * faz a leitura inteira descrever outro menino.
+   */
+  quadros_incertos?: number[]
+  /**
    * Segundo de cada quadro, contado do inicio do lance. Sem isto o
    * modelo ve uma pilha de fotos; com isto ve uma sequencia e pode
    * dizer "ele saiu daqui e chegou ali em 1,8s".
@@ -229,6 +235,7 @@ export function montarPromptLance(c: ContextoLance, totalQuadros: number): strin
   linhas.push('## Os quadros')
   const marcados = new Set(c.quadros_marcados)
   const recortes = new Set(c.quadros_recorte ?? [])
+  const incertos = new Set(c.quadros_incertos ?? [])
   if (c.tempos_quadros?.length === totalQuadros) {
     // A linha do tempo quadro a quadro e o que separa "descreva esta
     // foto" de "conte o que aconteceu no lance".
@@ -240,6 +247,7 @@ export function montarPromptLance(c: ContextoLance, totalQuadros: number): strin
       const n = i + 1
       const notas: string[] = []
       if (recortes.has(n)) notas.push('recorte ampliado do atleta neste instante')
+      else if (incertos.has(n)) notas.push('círculo automático, posição DUVIDOSA')
       else if (marcados.has(n)) notas.push('círculo laranja em cima dele: é este jogador')
       linhas.push(`- quadro ${n} — ${t.toFixed(1)}s${notas.length ? ` (${notas.join('; ')})` : ''}`)
     })
@@ -256,9 +264,23 @@ export function montarPromptLance(c: ContextoLance, totalQuadros: number): strin
       'Nos demais quadros, siga o mesmo jogador pela continuidade do movimento.'
     )
   }
-  linhas.push(
-    'Nos quadros sem círculo, siga o MESMO jogador pela continuidade do movimento a partir dos quadros marcados.'
-  )
+  if (marcados.size > 2) {
+    // Com rastreio o circulo esta' em quase todo quadro, e o risco
+    // muda de lado: nao e' mais perder o jogador, e' confiar num
+    // circulo que caiu no jogador errado.
+    linhas.push(
+      'O círculo foi posto por um rastreador semiautomático: o analista marcou o atleta em alguns ' +
+      'instantes e o programa seguiu o mesmo padrão de pixels nos demais. Onde o círculo estiver num ' +
+      'jogador que claramente não é o mesmo dos quadros marcados — mudou de cor de camisa, saltou para ' +
+      'longe demais entre dois quadros, caiu num jogador parado enquanto o outro corria —, ignore aquele ' +
+      'quadro e diga em "perguntas" que o rastreio parece ter trocado de jogador ali. Seguir um círculo ' +
+      'errado faz a leitura inteira descrever outro menino.'
+    )
+  } else {
+    linhas.push(
+      'Nos quadros sem círculo, siga o MESMO jogador pela continuidade do movimento a partir dos quadros marcados.'
+    )
+  }
   linhas.push(
     'Se em algum quadro você não tiver certeza de qual jogador é ele, diga isso em "perguntas" ' +
     'em vez de arriscar — atribuir uma ação ao jogador errado estraga a ficha de dois atletas de uma vez.'

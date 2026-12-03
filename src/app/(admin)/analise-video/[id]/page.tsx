@@ -19,6 +19,7 @@ import { Fechamento } from '@/components/analise-video/Fechamento'
 import { DecisaoEditor, DECISOES, type Decisao } from '@/components/analise-video/DecisaoEditor'
 import { AlternativaIA } from '@/components/analise-video/AlternativaIA'
 import { QuadroMarcavel } from '@/components/analise-video/QuadroMarcavel'
+import { rastrearAtleta, posicaoEm, type PontoRastro } from '@/lib/video/rastreio'
 import { NotasDoLance, PainelAoVivo, type NotaAnalista } from '@/components/analise-video/NotasDoLance'
 import { agregar } from '@/lib/stats/agregacao'
 import type { CorrecaoIA } from '@/lib/stats/ia-video'
@@ -28,7 +29,7 @@ import {
 } from '@/components/app'
 import {
   FileVideo, Scissors, Sparkles, Crosshair, Save, AlertTriangle, Trash2, ChevronLeft, Download, PencilRuler,
-  Merge, X, Play,
+  Merge, X, Play, Route, Eraser,
 } from 'lucide-react'
 
 type Marcacao = { t: number; x: number; y: number }
@@ -41,6 +42,7 @@ type Lance = {
   tipo: TipoLance | 'indefinido'
   resultado: 'positivo' | 'neutro' | 'negativo' | null
   marcacoes: Marcacao[]
+  rastro: PontoRastro[] | null
   leitura_ia: string | null
   alternativa_ia: string | null
   correcao_ia: CorrecaoIA | null
@@ -115,6 +117,7 @@ export default function EditorAnaliseVideo() {
   // dizer em que pe' esta', o botao fica dez segundos parado em
   // "Lendo o lance" e parece travado.
   const [etapa, setEtapa] = useState<string | null>(null)
+  const [rastreando, setRastreando] = useState<string | null>(null)
   const [baixando, setBaixando] = useState(false)
   const [quadroDecisao, setQuadroDecisao] = useState<string | null>(null)
   const [modelo, setModelo] = useState<ChaveModelo>("opus")
@@ -176,7 +179,7 @@ export default function EditorAnaliseVideo() {
         .single(),
       supabase
         .from('lances_video')
-        .select('id, ordem, inicio_s, fim_s, tipo, resultado, marcacoes, leitura_ia, alternativa_ia, correcao_ia, leitura_analista, notas_sugeridas, sem_base, decisao, desenho, notas_analista')
+        .select('id, ordem, inicio_s, fim_s, tipo, resultado, marcacoes, rastro, leitura_ia, alternativa_ia, correcao_ia, leitura_analista, notas_sugeridas, sem_base, decisao, desenho, notas_analista')
         .eq('analise_id', id)
         .order('ordem'),
     ])
@@ -245,7 +248,7 @@ export default function EditorAnaliseVideo() {
           inicio_s: Number(s.inicio.toFixed(2)),
           fim_s: Number(s.fim.toFixed(2)),
         })))
-        .select('id, ordem, inicio_s, fim_s, tipo, resultado, marcacoes, leitura_ia, alternativa_ia, correcao_ia, leitura_analista, notas_sugeridas, sem_base, decisao, desenho, notas_analista')
+        .select('id, ordem, inicio_s, fim_s, tipo, resultado, marcacoes, rastro, leitura_ia, alternativa_ia, correcao_ia, leitura_analista, notas_sugeridas, sem_base, decisao, desenho, notas_analista')
       if (error) throw new Error(error.message)
       setLances((data ?? []) as unknown as Lance[])
       setSelecionado(null)
@@ -369,6 +372,60 @@ export default function EditorAnaliseVideo() {
     setLances(prev => prev.map(l => (l.id === lance.id ? { ...l, marcacoes } : l)))
   }, [lance, podeEditar])
 
+  /**
+   * Segue o atleta pelo lance inteiro a partir das marcacoes.
+   *
+   * As marcacoes deixam de ser "os quadros que a IA ve'" e viram ANCORAS
+   * de correcao: o rastreador parte da primeira, e sempre que a linha do
+   * tempo chega numa seguinte, a posicao e' forcada pra la' e o template
+   * e' refeito. Errou no meio do lance? Marca o atleta naquele instante
+   * e rastreia de novo — dali pra frente ele reaprende.
+   */
+  const rastrear = async () => {
+    const v = videoRef.current
+    if (!v || !lance) return
+    if (!lance.marcacoes.length) {
+      setErro('Marque o atleta ao menos uma vez antes de rastrear — ele precisa saber quem seguir.')
+      return
+    }
+    setErro(null)
+    setRastreando('Rastreando… 0%')
+    const eraPausado = v.paused
+    v.pause()
+    try {
+      const rastro = await rastrearAtleta(v, lance.inicio_s, lance.fim_s, lance.marcacoes, {
+        aoProgredir: ({ feitos, total }) =>
+          setRastreando(`Rastreando… ${Math.round((feitos / total) * 100)}%`),
+      })
+      atualizarLance({ rastro })
+      // Salva na hora: refazer custa dezenas de seeks, e perder isso por
+      // ter esquecido de clicar em Salvar seria cruel.
+      const { error } = await supabase.from('lances_video').update({ rastro }).eq('id', lance.id)
+      if (error) {
+        setErro(`O rastro foi feito mas não salvou: ${error.message}`)
+        return
+      }
+      const fracos = rastro.filter(r => !r.ancora && r.conf < 0.45).length
+      setSalvo(
+        fracos
+          ? `Rastro de ${rastro.length} pontos — ${fracos} duvidosos (em vermelho no quadro). Marque o atleta onde ele errou e rastreie de novo.`
+          : `Rastro de ${rastro.length} pontos, todos firmes.`
+      )
+      setTimeout(() => setSalvo(null), 9000)
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : 'Falha ao rastrear o atleta.')
+    } finally {
+      setRastreando(null)
+      if (!eraPausado) void v.play()
+    }
+  }
+
+  const limparRastro = async () => {
+    if (!lance) return
+    atualizarLance({ rastro: null })
+    await supabase.from('lances_video').update({ rastro: null }).eq('id', lance.id)
+  }
+
   const removerMarcacao = (i: number) => {
     if (!lance) return
     setLances(prev => prev.map(l =>
@@ -388,6 +445,7 @@ export default function EditorAnaliseVideo() {
       tipo: lance.tipo,
       resultado: lance.resultado,
       marcacoes: lance.marcacoes,
+      rastro: lance.rastro,
       leitura_analista: lance.leitura_analista,
       correcao_ia: lance.correcao_ia,
       decisao: lance.decisao,
@@ -485,13 +543,18 @@ export default function EditorAnaliseVideo() {
       // e respondia a verdade — "uma posicao congelada nao mede
       // movimentacao". O clique do analista diz QUEM e' o atleta; quem
       // diz o que aconteceu e' a sequencia.
+      const rastro = lance.rastro
       const amostra = await amostrarLance(v, lance.inicio_s, lance.fim_s, lance.marcacoes, {
+        posicaoEm: rastro?.length ? t => posicaoEm(rastro, t) : undefined,
         aoProgredir: (feitos, total) => setEtapa(`Montando os quadros… ${feitos}/${total}`),
       })
       setEtapa('Lendo com a IA…')
       const quadros = amostra.map(q => q.dataUrl)
       const quadrosMarcados = amostra.flatMap((q, i) => (q.marcado && !q.recorte ? [i + 1] : []))
       const quadrosRecorte = amostra.flatMap((q, i) => (q.recorte ? [i + 1] : []))
+      // Quadro com circulo posto pelo rastreador, nao pelo analista: a IA
+      // precisa saber que ali pode ter errado o jogador.
+      const quadrosAuto = amostra.flatMap((q, i) => (q.auto && (q.conf ?? 1) < 0.45 ? [i + 1] : []))
       const temposQuadros = amostra.map(q => q.t - lance.inicio_s)
 
       // Teto de corpo de funcao serverless na Vercel e' 4,5 MB. Estourar
@@ -528,6 +591,7 @@ export default function EditorAnaliseVideo() {
             fim_s: lance.fim_s,
             quadros_marcados: quadrosMarcados,
             quadros_recorte: quadrosRecorte,
+            quadros_incertos: quadrosAuto,
             tempos_quadros: temposQuadros,
             relato_analista: lance.leitura_analista,
             benchmark: bench,
@@ -691,6 +755,7 @@ export default function EditorAnaliseVideo() {
                 src={videoUrl}
                 dims={dims}
                 marcacoes={lance?.marcacoes ?? []}
+                rastro={lance?.rastro ?? null}
                 podeEditar={!!lance && podeEditar}
                 onMarcacoes={definirMarcacoes}
                 onLoadedMetadata={aoCarregarMetadata}
@@ -787,6 +852,9 @@ export default function EditorAnaliseVideo() {
                 canEdit={podeEditar}
                 analisando={analisando}
                 etapa={etapa}
+                rastreando={rastreando}
+                onRastrear={rastrear}
+                onLimparRastro={limparRastro}
                 baixando={baixando}
                 modelo={modelo}
                 onModelo={setModelo}
@@ -1054,12 +1122,16 @@ function ReguaDeCortes({
 
 function LanceEditor({
   lance, canEdit, analisando, etapa, baixando, salvo, modelo, onModelo, ultimoCusto,
+  rastreando, onRastrear, onLimparRastro,
   onCampo, onRemoverMarcacao, onAnalisar, onSalvar, onBaixar,
 }: {
   lance: Lance
   canEdit: boolean
   analisando: boolean
   etapa: string | null
+  rastreando: string | null
+  onRastrear: () => void
+  onLimparRastro: () => void
   baixando: boolean
   onBaixar: () => void
   modelo: ChaveModelo
@@ -1074,6 +1146,8 @@ function LanceEditor({
   // Com desenho o botao baixa a devolutiva; sem desenho, a folha de
   // quadros crus. Sao usos diferentes do mesmo gesto, nao dois botoes.
   const temDesenho = !!lance.desenho?.formas.length
+  const temRastro = !!lance.rastro?.length
+  const duvidosos = lance.rastro?.filter(r => !r.ancora && r.conf < 0.45).length ?? 0
   return (
     <Card className="p-3 sm:p-4 space-y-4">
       <div className="flex flex-wrap items-end gap-3">
@@ -1106,9 +1180,8 @@ function LanceEditor({
         <h4 className="text-sm font-semibold mb-1.5">Onde está o atleta</h4>
         {lance.marcacoes.length === 0 ? (
           <p className="text-xs text-muted">
-            Pause no momento certo e clique em cima dele no vídeo. Duas ou três marcas ao longo do lance
-            bastam — é o que impede a leitura de trocar o atleta por um companheiro no aglomerado.
-            Para apagar, clique de novo em cima do círculo.
+            Pause no momento certo e clique em cima dele no vídeo, arrastando até ele ficar no centro da mira.
+            Uma marca já basta para rastrear; as outras servem para corrigir onde o rastreio errar.
           </p>
         ) : (
           <div className="flex flex-wrap gap-1.5">
@@ -1132,8 +1205,56 @@ function LanceEditor({
         )}
         {lance.marcacoes.length > 4 && (
           <p className="text-xs text-caution mt-1.5">
-            Só as 4 primeiras marcas vão para a leitura — cada uma vira dois quadros, e oito é o teto por lance.
+            Só as 4 primeiras marcas viram recorte ampliado. As demais continuam valendo como correção do rastreio.
           </p>
+        )}
+
+        {canEdit && (
+          <div className="mt-2.5 pt-2.5 border-t border-line">
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                variant="ghost"
+                onClick={onRastrear}
+                disabled={!!rastreando || !lance.marcacoes.length}
+                title={
+                  lance.marcacoes.length
+                    ? 'Segue o atleta quadro a quadro pelo lance inteiro'
+                    : 'Marque o atleta primeiro — ele precisa saber quem seguir'
+                }
+              >
+                <Route className="w-4 h-4" />
+                {rastreando ?? (temRastro ? 'Rastrear de novo' : 'Rastrear o atleta')}
+              </Button>
+              {temRastro && (
+                <button
+                  type="button"
+                  onClick={onLimparRastro}
+                  disabled={!!rastreando}
+                  className="inline-flex items-center gap-1.5 text-xs text-faint hover:text-red-500"
+                >
+                  <Eraser className="w-3.5 h-3.5" /> Limpar o rastro
+                </button>
+              )}
+            </div>
+            <p className="text-xs text-faint mt-1.5">
+              {temRastro ? (
+                <>
+                  <strong className="text-soft">{lance.rastro!.length} pontos</strong>
+                  {duvidosos > 0 ? (
+                    <> · <span className="text-caution">{duvidosos} duvidosos</span>, em vermelho no quadro.
+                      Marque o atleta onde ele se perdeu e rastreie de novo: a marca vira ponto de correção.</>
+                  ) : (
+                    <> · o caminho dele aparece no quadro. Agora a IA sabe quem é ele em todos os quadros do lance.</>
+                  )}
+                </>
+              ) : (
+                <>
+                  Sem rastro, a IA só sabe onde ele está nos instantes que você marcou — nos outros ela adivinha
+                  entre os jogadores da mesma cor, e é por isso que devolve “sem base”.
+                </>
+              )}
+            </p>
+          </div>
         )}
       </div>
 

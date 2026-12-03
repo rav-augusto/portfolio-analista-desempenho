@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import { cn } from '@/lib/utils/cn'
 import { Play, Pause, Rewind, FastForward, Crosshair } from 'lucide-react'
+import { posicaoEm, type PontoRastro } from '@/lib/video/rastreio'
 
 export type Marcacao = { t: number; x: number; y: number }
 
@@ -35,13 +36,15 @@ const mmss = (s: number) => {
  *    lupa mostra a região ampliada 4x enquanto você posiciona.
  */
 export function QuadroMarcavel({
-  videoRef, src, dims, marcacoes, podeEditar, onMarcacoes,
+  videoRef, src, dims, marcacoes, rastro, podeEditar, onMarcacoes,
   onLoadedMetadata, onTempo, children,
 }: {
   videoRef: RefObject<HTMLVideoElement | null>
   src: string
   dims: { w: number; h: number } | null
   marcacoes: Marcacao[]
+  /** Caminho do atleta no lance, quando já rastreado. */
+  rastro?: PontoRastro[] | null
   podeEditar: boolean
   onMarcacoes: (m: Marcacao[]) => void
   onLoadedMetadata: () => void
@@ -195,6 +198,9 @@ export function QuadroMarcavel({
     else v.pause()
   }
 
+  // Posição rastreada no instante em que o vídeo está parado.
+  const aqui = rastro?.length ? posicaoEm(rastro, tempo) : null
+
   // A lupa foge do ponteiro: parada num canto só, metade dos lances
   // ficaria escondida atrás dela.
   const lupaNaDireita = (mira?.x ?? 0) < 0.5
@@ -220,6 +226,49 @@ export function QuadroMarcavel({
           onTimeUpdate={e => { setTempo(e.currentTarget.currentTime); onTempo(e.currentTarget) }}
           onSeeked={e => { setTempo(e.currentTarget.currentTime); onTempo(e.currentTarget) }}
         />
+
+        {/* O caminho fica ABAIXO da camada de clique e das marcas: e'
+            referencia, nao alvo. Vermelho onde o rastreador duvidou —
+            e' ali que o analista precisa corrigir. */}
+        {!!rastro?.length && (
+          <svg
+            viewBox="0 0 100 100"
+            preserveAspectRatio="none"
+            className="absolute inset-0 w-full h-full pointer-events-none"
+          >
+            {rastro.slice(1).map((b, i) => {
+              const a = rastro[i]
+              const firme = Math.min(a.conf, b.conf) >= 0.45
+              return (
+                <line
+                  key={i}
+                  x1={a.x * 100} y1={a.y * 100} x2={b.x * 100} y2={b.y * 100}
+                  stroke={firme ? '#f59e0b' : '#ef4444'}
+                  strokeWidth={firme ? 2 : 2.5}
+                  strokeDasharray={firme ? undefined : '4 3'}
+                  strokeLinecap="round"
+                  vectorEffect="non-scaling-stroke"
+                  opacity={0.9}
+                />
+              )
+            })}
+          </svg>
+        )}
+
+        {/* Onde o rastreador diz que ele esta' no instante atual. Seguir
+            isso com a barra de tempo e' o jeito de conferir o rastro
+            sem exportar nada. */}
+        {aqui && (
+          <div
+            className="absolute pointer-events-none"
+            style={{ left: `${aqui.x * 100}%`, top: `${aqui.y * 100}%` }}
+          >
+            <div
+              className="absolute -translate-x-1/2 -translate-y-1/2 w-7 h-7 rounded-full border-2 border-dashed"
+              style={{ borderColor: aqui.conf >= 0.45 ? '#fbbf24' : '#ef4444' }}
+            />
+          </div>
+        )}
 
         <div
           ref={camadaRef}

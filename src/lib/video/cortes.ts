@@ -34,7 +34,7 @@ const ALTURA_AMOSTRA = 36
 
 /** Espera o seek terminar. O evento 'seeked' e' a unica garantia de que
  *  o quadro em currentTime ja' esta' decodificado e pode ir pro canvas. */
-function irPara(video: HTMLVideoElement, t: number, sinal?: AbortSignal): Promise<void> {
+export function irPara(video: HTMLVideoElement, t: number, sinal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     // Sem teto de tempo, um seek que nao emite 'seeked' (codec ruim,
     // vídeo com taxa variável) deixa a promise pendurada pra sempre: a
@@ -584,6 +584,10 @@ export type QuadroAmostrado = {
   marcado: boolean
   /** E' o recorte ampliado de uma marcacao, nao o quadro inteiro. */
   recorte: boolean
+  /** O circulo veio do rastreador, nao de um clique do analista. */
+  auto?: boolean
+  /** Confianca do rastreador neste instante, de -1 a 1. */
+  conf?: number
 }
 
 /**
@@ -608,6 +612,13 @@ export async function amostrarLance(
     alvo?: number
     intervaloMin?: number
     maxMarcas?: number
+    /**
+     * Onde o atleta esta' num instante qualquer, segundo o rastreador.
+     * Entra como funcao, e nao como lista, pra esta camada nao precisar
+     * conhecer o rastreio — que ja' importa irPara daqui, e um import
+     * circular so' traria dor de cabeca.
+     */
+    posicaoEm?: (t: number) => { x: number; y: number; conf: number } | null
     aoProgredir?: (feitos: number, total: number) => void
   } = {}
 ): Promise<QuadroAmostrado[]> {
@@ -649,10 +660,19 @@ export async function amostrarLance(
       const zoom = await extrairRecorte(video, t, marca)
       saida.push({ dataUrl: zoom.dataUrl, t, marcado: true, recorte: true })
     } else {
-      // Qualidade menor que a do quadro marcado: sao dez deles, e o
-      // detalhe fino do atleta vem do recorte, nao daqui.
-      const q = await extrairQuadro(video, t, { larguraMax: 1280, qualidade: 0.78 })
-      saida.push({ dataUrl: q.dataUrl, t, marcado: false, recorte: false })
+      // Sem clique neste instante, mas com rastro: o circulo sai do
+      // rastreador. E' isso que faz a IA parar de perder o jogador entre
+      // um quadro e o seguinte.
+      const seguido = opts.posicaoEm?.(t) ?? null
+      if (seguido && seguido.conf >= 0.3) {
+        const q = await extrairQuadroComMarca(video, t, seguido)
+        saida.push({ dataUrl: q.dataUrl, t, marcado: true, recorte: false, auto: true, conf: seguido.conf })
+      } else {
+        // Qualidade menor que a do quadro marcado: sao dez deles, e o
+        // detalhe fino do atleta vem do recorte, nao daqui.
+        const q = await extrairQuadro(video, t, { larguraMax: 1280, qualidade: 0.78 })
+        saida.push({ dataUrl: q.dataUrl, t, marcado: false, recorte: false })
+      }
     }
     opts.aoProgredir?.(i + 1, tempos.length)
   }
