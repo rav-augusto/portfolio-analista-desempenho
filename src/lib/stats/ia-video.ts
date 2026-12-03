@@ -110,6 +110,14 @@ export type ContextoLance = {
   altura_m: number | null
   /** Em que quadro (indice, a partir de 1) o analista clicou no atleta. */
   quadros_marcados: number[]
+  /** Quais quadros sao recorte ampliado, e nao o campo inteiro. */
+  quadros_recorte?: number[]
+  /**
+   * Segundo de cada quadro, contado do inicio do lance. Sem isto o
+   * modelo ve uma pilha de fotos; com isto ve uma sequencia e pode
+   * dizer "ele saiu daqui e chegou ali em 1,8s".
+   */
+  tempos_quadros?: number[]
   /** REGRA 3: o que so' quem estava no jogo viu. Entra identificado. */
   relato_analista?: string | null
   /** Benchmark da posicao e categoria, pra IA ancorar a nota sugerida. */
@@ -218,11 +226,38 @@ export function montarPromptLance(c: ContextoLance, totalQuadros: number): strin
   linhas.push(`- Adversário veste: ${c.cor_adversario}${c.adversario ? ` (${c.adversario})` : ''}`)
   linhas.push('')
 
-  linhas.push('## Como achar o atleta nos quadros')
+  linhas.push('## Os quadros')
+  const marcados = new Set(c.quadros_marcados)
+  const recortes = new Set(c.quadros_recorte ?? [])
+  if (c.tempos_quadros?.length === totalQuadros) {
+    // A linha do tempo quadro a quadro e o que separa "descreva esta
+    // foto" de "conte o que aconteceu no lance".
+    linhas.push(
+      `São ${totalQuadros} quadros do MESMO lance, em ordem cronológica, cobrindo os ` +
+      `${(c.fim_s - c.inicio_s).toFixed(1)}s dele. O segundo de cada um, contado do início do lance:`
+    )
+    c.tempos_quadros.forEach((t, i) => {
+      const n = i + 1
+      const notas: string[] = []
+      if (recortes.has(n)) notas.push('recorte ampliado do atleta neste instante')
+      else if (marcados.has(n)) notas.push('círculo laranja em cima dele: é este jogador')
+      linhas.push(`- quadro ${n} — ${t.toFixed(1)}s${notas.length ? ` (${notas.join('; ')})` : ''}`)
+    })
+    linhas.push(
+      'Trate isso como uma sequência, não como fotos soltas: compare a posição dele entre um quadro e o ' +
+      'seguinte para falar de deslocamento, de quando ele aparece e de como a jogada evolui. Entre dois ' +
+      'quadros passa cerca de um segundo, então um toque curto na bola pode ter acontecido no intervalo — ' +
+      'se foi o caso, diga que o toque não está nos quadros, em vez de supor que não houve.'
+    )
+  } else {
+    linhas.push(
+      `São ${totalQuadros} quadros em ordem cronológica. Nos quadros ${c.quadros_marcados.join(', ')} ` +
+      'o analista marcou a posição dele com um círculo laranja desenhado por cima. ' +
+      'Nos demais quadros, siga o mesmo jogador pela continuidade do movimento.'
+    )
+  }
   linhas.push(
-    `São ${totalQuadros} quadros em ordem cronológica. Nos quadros ${c.quadros_marcados.join(', ')} ` +
-    'o analista marcou a posição dele com um círculo laranja desenhado por cima. ' +
-    'Nos demais quadros, siga o mesmo jogador pela continuidade do movimento.'
+    'Nos quadros sem círculo, siga o MESMO jogador pela continuidade do movimento a partir dos quadros marcados.'
   )
   linhas.push(
     'Se em algum quadro você não tiver certeza de qual jogador é ele, diga isso em "perguntas" ' +

@@ -574,3 +574,87 @@ export async function extrairRecorte(
   ctx.drawImage(video, cx, cy, cw, ch, 0, 0, canvas.width, canvas.height)
   return { dataUrl: canvas.toDataURL('image/jpeg', 0.88), largura: canvas.width, altura: canvas.height }
 }
+
+
+export type QuadroAmostrado = {
+  dataUrl: string
+  /** Segundo do video em que o quadro foi tirado. */
+  t: number
+  /** O analista clicou neste instante: o quadro tem o circulo laranja. */
+  marcado: boolean
+  /** E' o recorte ampliado de uma marcacao, nao o quadro inteiro. */
+  recorte: boolean
+}
+
+/**
+ * O lance INTEIRO em quadros, nao so' onde o analista clicou.
+ *
+ * Por que existe: mandar so' os instantes marcados dava a' IA duas fotos
+ * de uma jogada de nove segundos. Ela respondia a verdade — "uma posicao
+ * congelada nao mede movimentacao" — e a leitura nao servia pra nada. O
+ * clique do analista e' pra dizer QUEM e' o atleta; quem decide o que a
+ * IA ve' do lance e' esta amostragem.
+ *
+ * Nao vira video: a API recebe imagem. Vira um flipbook de ~1 em 1
+ * segundo, que mostra a jogada se desenvolvendo mas pode perder o toque
+ * exato na bola. E' o teto honesto desta abordagem.
+ */
+export async function amostrarLance(
+  video: HTMLVideoElement,
+  inicio: number,
+  fim: number,
+  marcacoes: { t: number; x: number; y: number }[],
+  opts: {
+    alvo?: number
+    intervaloMin?: number
+    maxMarcas?: number
+    aoProgredir?: (feitos: number, total: number) => void
+  } = {}
+): Promise<QuadroAmostrado[]> {
+  const alvo = opts.alvo ?? 10
+  const intervaloMin = opts.intervaloMin ?? 0.5
+  const dur = Math.max(0, fim - inicio)
+  const n = Math.max(2, Math.min(alvo, Math.floor(dur / intervaloMin) + 1))
+
+  // Encolhe as pontas: o primeiro e o ultimo quadro de um corte pegam
+  // com frequencia o fim da jogada anterior ou o comeco da seguinte.
+  const margem = Math.min(0.15, dur * 0.04)
+  const a = inicio + margem
+  const b = Math.max(a, fim - margem)
+  const tempos: number[] = []
+  for (let i = 0; i < n; i++) tempos.push(a + ((b - a) * i) / (n - 1))
+
+  // Cada marcacao toma o lugar do quadro amostrado mais proximo dela:
+  // duas imagens do mesmo instante nao acrescentam nada, e o lugar dela
+  // na linha do tempo e' exatamente onde o analista olhou.
+  const doAnalista = new Map<number, { x: number; y: number }>()
+  for (const m of marcacoes.slice(0, opts.maxMarcas ?? 4)) {
+    let melhor = -1
+    for (let i = 0; i < tempos.length; i++) {
+      if (doAnalista.has(i)) continue
+      if (melhor < 0 || Math.abs(tempos[i] - m.t) < Math.abs(tempos[melhor] - m.t)) melhor = i
+    }
+    if (melhor < 0) break
+    tempos[melhor] = m.t
+    doAnalista.set(melhor, { x: m.x, y: m.y })
+  }
+
+  const saida: QuadroAmostrado[] = []
+  for (let i = 0; i < tempos.length; i++) {
+    const t = tempos[i]
+    const marca = doAnalista.get(i)
+    if (marca) {
+      const inteiro = await extrairQuadroComMarca(video, t, marca)
+      saida.push({ dataUrl: inteiro.dataUrl, t, marcado: true, recorte: false })
+      const zoom = await extrairRecorte(video, t, marca)
+      saida.push({ dataUrl: zoom.dataUrl, t, marcado: true, recorte: true })
+    } else {
+      // Qualidade menor que a do quadro marcado: sao dez deles, e o
+      // detalhe fino do atleta vem do recorte, nao daqui.
+      const q = await extrairQuadro(video, t, { larguraMax: 1280, qualidade: 0.78 })
+      saida.push({ dataUrl: q.dataUrl, t, marcado: false, recorte: false })
+    }
+    opts.aoProgredir?.(i + 1, tempos.length)
+  }
+  return saida
+}

@@ -7,7 +7,7 @@ import { useUser } from '@/hooks/useUser'
 import { obterBenchmark } from '@/lib/stats/benchmark'
 import { DIMS_20 } from '@/lib/stats/benchmark'
 import {
-  detectarCortes, segmentar, extrairQuadro, extrairQuadroComMarca, extrairRecorte,
+  detectarCortes, segmentar, extrairQuadro, amostrarLance,
   montarCartaoDaDecisao,
   type ProgressoCortes, type Sensibilidade,
 } from '@/lib/video/cortes'
@@ -117,6 +117,10 @@ export default function EditorAnaliseVideo() {
   const [juntandoAgora, setJuntandoAgora] = useState(false)
   const [tempo, setTempo] = useState(0)
   const [analisando, setAnalisando] = useState(false)
+  // Com o lance inteiro amostrado sao ~12 seeks antes da chamada. Sem
+  // dizer em que pe' esta', o botao fica dez segundos parado em
+  // "Lendo o lance" e parece travado.
+  const [etapa, setEtapa] = useState<string | null>(null)
   const [baixando, setBaixando] = useState(false)
   const [quadroDecisao, setQuadroDecisao] = useState<string | null>(null)
   const [modelo, setModelo] = useState<ChaveModelo>("opus")
@@ -492,19 +496,19 @@ export default function EditorAnaliseVideo() {
     v.pause()
 
     try {
-      // Cada marcacao vira dois quadros: o inteiro com o circulo, que da'
-      // contexto tatico, e o recorte ampliado, que da' corpo e postura.
-      // Oito e' o teto da rota; acima disso os quadros se repetem.
-      const marcas = lance.marcacoes.slice(0, 4)
-      const quadros: string[] = []
-      const quadrosMarcados: number[] = []
-      for (const m of marcas) {
-        const inteiro = await extrairQuadroComMarca(v, m.t, m)
-        quadros.push(inteiro.dataUrl)
-        quadrosMarcados.push(quadros.length)
-        const zoom = await extrairRecorte(v, m.t, m)
-        quadros.push(zoom.dataUrl)
-      }
+      // O lance INTEIRO, nao so' os instantes marcados. Mandando so' as
+      // marcacoes, a IA recebia duas fotos de uma jogada de nove segundos
+      // e respondia a verdade — "uma posicao congelada nao mede
+      // movimentacao". O clique do analista diz QUEM e' o atleta; quem
+      // diz o que aconteceu e' a sequencia.
+      const amostra = await amostrarLance(v, lance.inicio_s, lance.fim_s, lance.marcacoes, {
+        aoProgredir: (feitos, total) => setEtapa(`Montando os quadros… ${feitos}/${total}`),
+      })
+      setEtapa('Lendo com a IA…')
+      const quadros = amostra.map(q => q.dataUrl)
+      const quadrosMarcados = amostra.flatMap((q, i) => (q.marcado && !q.recorte ? [i + 1] : []))
+      const quadrosRecorte = amostra.flatMap((q, i) => (q.recorte ? [i + 1] : []))
+      const temposQuadros = amostra.map(q => q.t - lance.inicio_s)
 
       // Teto de corpo de funcao serverless na Vercel e' 4,5 MB. Estourar
       // devolve uma pagina de erro da plataforma, nao JSON — o handler
@@ -514,7 +518,7 @@ export default function EditorAnaliseVideo() {
       if (bytes > 3_600_000) {
         throw new Error(
           `Os ${quadros.length} quadros somam ${(bytes / 1_048_576).toFixed(1)} MB e não cabem num envio. ` +
-          'Use menos marcações neste lance (2 já bastam).'
+          'Marque menos instantes neste lance, ou recorte o lance mais curto.'
         )
       }
 
@@ -539,6 +543,8 @@ export default function EditorAnaliseVideo() {
             inicio_s: lance.inicio_s,
             fim_s: lance.fim_s,
             quadros_marcados: quadrosMarcados,
+            quadros_recorte: quadrosRecorte,
+            tempos_quadros: temposQuadros,
             relato_analista: lance.leitura_analista,
             benchmark: bench,
             // As correcoes dos OUTROS lances deste trabalho. O lance
@@ -600,6 +606,7 @@ export default function EditorAnaliseVideo() {
       setErro(e instanceof Error ? e.message : 'Falha ao analisar o lance.')
     } finally {
       setAnalisando(false)
+      setEtapa(null)
       if (!eraPausado) void v.play()
     }
   }
@@ -828,6 +835,7 @@ export default function EditorAnaliseVideo() {
                 lance={lance}
                 canEdit={podeEditar}
                 analisando={analisando}
+                etapa={etapa}
                 baixando={baixando}
                 modelo={modelo}
                 onModelo={setModelo}
@@ -1094,12 +1102,13 @@ function ReguaDeCortes({
 }
 
 function LanceEditor({
-  lance, canEdit, analisando, baixando, salvo, modelo, onModelo, ultimoCusto,
+  lance, canEdit, analisando, etapa, baixando, salvo, modelo, onModelo, ultimoCusto,
   onCampo, onRemoverMarcacao, onAnalisar, onSalvar, onBaixar,
 }: {
   lance: Lance
   canEdit: boolean
   analisando: boolean
+  etapa: string | null
   baixando: boolean
   onBaixar: () => void
   modelo: ChaveModelo
@@ -1197,7 +1206,7 @@ function LanceEditor({
       <div className="flex flex-wrap items-center gap-2">
         <Button onClick={onAnalisar} disabled={analisando || !canEdit}>
           <Sparkles className="w-4 h-4" />
-          {analisando ? 'Lendo o lance…' : lance.leitura_ia ? 'Ler de novo' : 'Ler com IA'}
+          {analisando ? (etapa ?? 'Lendo o lance…') : lance.leitura_ia ? 'Ler de novo' : 'Ler com IA'}
         </Button>
         <Button
           variant="ghost"

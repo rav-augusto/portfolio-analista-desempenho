@@ -16,10 +16,12 @@ export const runtime = 'nodejs'
 // custo ja' gasto — nesse caso baixe tambem MAX_QUADROS.
 export const maxDuration = 300
 
-/** Teto de quadros por lance. Cada quadro custa tokens de entrada e
- *  segundos de latencia; acima disso o retorno cai rapido porque os
- *  quadros ficam parecidos demais entre si. */
-const MAX_QUADROS = 8
+/** Teto de quadros por lance. O cliente amostra o lance inteiro (~10
+ *  quadros de campo aberto, mais o recorte ampliado de cada instante
+ *  que o analista marcou), entao 16 cobre um lance longo com as 4
+ *  marcacoes. Acima disso o retorno cai: os quadros ficam parecidos
+ *  demais entre si e so sobra custo e latencia. */
+const MAX_QUADROS = 16
 /** ~1,4 MB por quadro em base64 ja' e' JPEG grande demais pro que a
  *  gente manda (recorte de 900px). Acima disso provavelmente e' engano. */
 const MAX_BYTES_QUADRO = 1_400_000
