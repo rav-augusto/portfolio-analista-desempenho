@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState, useMemo, useRef } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { useUser } from '@/hooks/useUser'
 import { Users, TrendingUp, Scale, Star, BarChart3, Trophy, Clock, User, FileDown, Target, Sparkles } from 'lucide-react'
@@ -212,25 +212,62 @@ export default function PortalDashboardPage() {
   // Dimensoes ativas baseadas na tab
   const dimensoesAtivas = activeTab === 'geral' ? todasDimensoes : activeTab === 'cbf' ? dimensoesCBF : activeTab === 'ofe' ? dimensoesOFE : dimensoesDEF
 
+  const atletaId = usuario?.atleta_id ?? null
+
+  // Marca quando foi a ultima carga, pra nao recarregar a cada troca de aba.
+  const ultimaCargaRef = useRef(0)
+
+  const loadData = useCallback(async () => {
+    if (!atletaId) return
+    ultimaCargaRef.current = Date.now()
+
+    // Load athlete data
+    const { data: atletaData } = await supabase
+      .from('atletas')
+      .select('id, nome, foto_url, posicao, altura, peso, data_nascimento, clubes(nome)')
+      .eq('id', atletaId)
+      .single()
+
+    if (atletaData) setAtleta(atletaData)
+
+    // Load evaluations
+    const { data: avaliacoesData } = await supabase
+      .from('avaliacoes_atleta')
+      .select('*')
+      .eq('atleta_id', atletaId)
+      .order('data_avaliacao', { ascending: true })
+
+    if (avaliacoesData) setAvaliacoes(avaliacoesData)
+
+    // Load avaliacoes fisicas (tabela separada)
+    const { data: fisicasData } = await supabase
+      .from('avaliacoes_fisicas')
+      .select('*')
+      .eq('atleta_id', atletaId)
+      .order('data_avaliacao', { ascending: true })
+    setAvaliacoesFisicas((fisicasData as AvaliacaoFisica[]) ?? [])
+
+    setLoading(false)
+  }, [atletaId, supabase])
+
   // Carregar dados do atleta logado
   useEffect(() => {
-    if (!userLoading && usuario?.atleta_id) {
-      loadData()
-    }
-  }, [userLoading, usuario])
+    if (userLoading || !atletaId) return
+    const carregar = async () => { await loadData() }
+    carregar()
+  }, [userLoading, atletaId, loadData])
 
-  // Recarregar dados quando a página recebe foco (após editar) — só se estiverem velhos (>60s),
-  // para não recarregar a cada troca de aba.
-  const ultimaCargaRef = useRef(0)
+  // Recarregar dados quando a pagina recebe foco (apos editar) — so se estiverem
+  // velhos (>60s).
   useEffect(() => {
     const handleFocus = () => {
-      if (usuario?.atleta_id && Date.now() - ultimaCargaRef.current > 60000) {
+      if (atletaId && Date.now() - ultimaCargaRef.current > 60000) {
         loadData()
       }
     }
     window.addEventListener('focus', handleFocus)
     return () => window.removeEventListener('focus', handleFocus)
-  }, [usuario])
+  }, [atletaId, loadData])
 
   // Carregar agregado (todas avaliações + posição) para comparativo por posição
   useEffect(() => {
@@ -256,39 +293,6 @@ export default function PortalDashboardPage() {
     }
     loadAgregado()
   }, [supabase])
-
-  const loadData = async () => {
-    if (!usuario?.atleta_id) return
-    ultimaCargaRef.current = Date.now()
-
-    // Load athlete data
-    const { data: atletaData } = await supabase
-      .from('atletas')
-      .select('id, nome, foto_url, posicao, altura, peso, data_nascimento, clubes(nome)')
-      .eq('id', usuario.atleta_id)
-      .single()
-
-    if (atletaData) setAtleta(atletaData)
-
-    // Load evaluations
-    const { data: avaliacoesData } = await supabase
-      .from('avaliacoes_atleta')
-      .select('*')
-      .eq('atleta_id', usuario.atleta_id)
-      .order('data_avaliacao', { ascending: true })
-
-    if (avaliacoesData) setAvaliacoes(avaliacoesData)
-
-    // Load avaliacoes fisicas (tabela separada)
-    const { data: fisicasData } = await supabase
-      .from('avaliacoes_fisicas')
-      .select('*')
-      .eq('atleta_id', usuario.atleta_id)
-      .order('data_avaliacao', { ascending: true })
-    setAvaliacoesFisicas((fisicasData as AvaliacaoFisica[]) ?? [])
-
-    setLoading(false)
-  }
 
   // Avaliacao selecionada (ultima por padrao)
   const avaliacaoSelecionada = useMemo(() => {

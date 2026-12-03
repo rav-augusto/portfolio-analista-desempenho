@@ -46,38 +46,40 @@ export default function Home() {
     }
   }, [])
 
+  // Header muda de cor ao rolar a pagina
   useEffect(() => {
     const handleScroll = () => {
       setIsScrolled(window.scrollY > 50)
     }
     window.addEventListener('scroll', handleScroll)
-
-    // Carregar análises e atletas
-    loadAnalises()
-    loadAtletas()
-
     return () => window.removeEventListener('scroll', handleScroll)
   }, [])
 
-  const loadAnalises = async () => {
-    const { data } = await supabase
-      .from('analises_jogo')
-      .select('id, sistema_tatico, created_at, jogos(adversario, data_jogo, competicao, fase, clubes(nome))')
-      .order('created_at', { ascending: false })
-      .limit(3)
+  // Carregar analises e atletas
+  useEffect(() => {
+    const loadAnalises = async () => {
+      const { data } = await supabase
+        .from('analises_jogo')
+        .select('id, sistema_tatico, created_at, jogos(adversario, data_jogo, competicao, fase, clubes(nome))')
+        .order('created_at', { ascending: false })
+        .limit(3)
 
-    if (data) setAnalises(data as unknown as Analise[])
-  }
+      if (data) setAnalises(data as unknown as Analise[])
+    }
 
-  const loadAtletas = async () => {
-    const { data } = await supabase
-      .from('atletas')
-      .select('id, nome, posicao, data_nascimento, foto_url, clubes(nome)')
-      .order('nome', { ascending: true })
-      .limit(8)
+    const loadAtletas = async () => {
+      const { data } = await supabase
+        .from('atletas')
+        .select('id, nome, posicao, data_nascimento, foto_url, clubes(nome)')
+        .order('nome', { ascending: true })
+        .limit(8)
 
-    if (data) setAtletas(data as unknown as Atleta[])
-  }
+      if (data) setAtletas(data as unknown as Atleta[])
+    }
+
+    loadAnalises()
+    loadAtletas()
+  }, [supabase])
 
   const formatDate = (dateStr: string) => {
     return new Date(dateStr).toLocaleDateString('pt-BR')
