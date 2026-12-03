@@ -55,10 +55,14 @@ export function AppShell({
     }
   }, [sidebarOpen])
 
-  // Fechar drawer ao mudar de rota
-  useEffect(() => {
+  // Fechar drawer ao mudar de rota. Ajuste na propria renderizacao (padrao
+  // "adjusting state when a prop changes" do React) em vez de efeito: o efeito
+  // pintava a rota nova uma vez com o drawer ainda aberto.
+  const [rotaAnterior, setRotaAnterior] = useState(pathname)
+  if (pathname !== rotaAnterior) {
+    setRotaAnterior(pathname)
     setSidebarOpen(false)
-  }, [pathname])
+  }
 
   const handleLogout = async () => {
     await supabase.auth.signOut()

@@ -109,8 +109,11 @@ export default function AvaliacaoFisicaPage() {
     if (data) setHistorico(data)
   }, [atletaSel, supabase])
 
+  // O loadHistorico tambem e' chamado depois de salvar/excluir, por isso fica
+  // fora do efeito; o efeito dispara a carga como trabalho assincrono.
   useEffect(() => {
-    loadHistorico()
+    const carregar = async () => { await loadHistorico() }
+    carregar()
   }, [loadHistorico])
 
   const set = (campo: keyof typeof campoInicial, valor: string) => setForm(f => ({ ...f, [campo]: valor }))
@@ -134,15 +137,14 @@ export default function AvaliacaoFisicaPage() {
     [form.altura_avaliacao, form.altura_sentado, form.peso_avaliacao, idadeAnos]
   )
 
-  // Auto-preenche estágio PHV + idade biológica quando a estimativa muda (usuário pode ajustar depois)
-  useEffect(() => {
-    if (!estimativa) return
-    const chave = `${estimativa.estagioPHV}:${estimativa.idadeBiologica}`
-    if (chave !== ultimaEstimativa) {
-      setForm(f => ({ ...f, estagio_phv: estimativa.estagioPHV, idade_biologica: String(estimativa.idadeBiologica) }))
-      setUltimaEstimativa(chave)
-    }
-  }, [estimativa, ultimaEstimativa])
+  // Auto-preenche estagio PHV + idade biologica quando a estimativa muda
+  // (o usuario pode ajustar depois). Ajuste na propria renderizacao em vez de
+  // efeito: no efeito, o formulario aparecia um render com os campos velhos.
+  const chaveEstimativa = estimativa ? `${estimativa.estagioPHV}:${estimativa.idadeBiologica}` : ''
+  if (estimativa && chaveEstimativa !== ultimaEstimativa) {
+    setUltimaEstimativa(chaveEstimativa)
+    setForm(f => ({ ...f, estagio_phv: estimativa.estagioPHV, idade_biologica: String(estimativa.idadeBiologica) }))
+  }
 
   const handleSalvar = async () => {
     if (!atletaSel) {

@@ -537,10 +537,14 @@ export default function DashboardAvaliacoesPage() {
     return avaliacoesDoAtleta[observacaoIndex]
   }, [avaliacoesDoAtleta, observacaoIndex])
 
-  // Reset index quando muda de atleta
-  useEffect(() => {
+  // Volta pra ultima observacao quando muda de atleta. Ajuste na propria
+  // renderizacao em vez de efeito, senao o atleta novo aparece um render
+  // com o indice do anterior.
+  const [atletaDaObservacao, setAtletaDaObservacao] = useState(atletaSelecionado)
+  if (atletaSelecionado !== atletaDaObservacao) {
+    setAtletaDaObservacao(atletaSelecionado)
     setObservacaoIndex(-1)
-  }, [atletaSelecionado])
+  }
 
   // Atleta selecionado (última avaliação)
   const atletaAtual = useMemo(() => {

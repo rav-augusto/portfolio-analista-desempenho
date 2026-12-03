@@ -39,6 +39,15 @@ export function useDesenho({
   const [previa, setPrevia] = useState<Forma | null>(null)
   const [parcial, setParcial] = useState<Ponto[]>([])
   const [selecionada, setSelecionada] = useState<number | null>(null)
+  // Selecao e' por indice: apagar ou desfazer embaralha a lista, e um indice
+  // velho apontaria pra outra forma. A correcao acontece na propria
+  // renderizacao em que a lista muda de tamanho — antes era um efeito, que
+  // repintava a tela uma vez com o indice velho ainda valendo.
+  const [tamanhoNaSelecao, setTamanhoNaSelecao] = useState(formas.length)
+  if (formas.length !== tamanhoNaSelecao) {
+    setTamanhoNaSelecao(formas.length)
+    if (selecionada !== null && selecionada >= formas.length) setSelecionada(null)
+  }
   // Arrasto de forma ja' existente. Guarda o ponto anterior pra mover
   // por delta: mover pelo ponto absoluto faria a forma pular pro dedo
   // na primeira mexida, em vez de acompanhar de onde ele pegou.
@@ -77,12 +86,6 @@ export function useDesenho({
     window.addEventListener('keydown', aoTeclar)
     return () => window.removeEventListener('keydown', aoTeclar)
   }, [selecionada, somenteLeitura, apagarSelecionada])
-
-  // Selecao e' por indice: apagar ou desfazer embaralha a lista, e um
-  // indice velho apontaria pra outra forma.
-  useEffect(() => {
-    setSelecionada(prev => (prev !== null && prev >= formas.length ? null : prev))
-  }, [formas.length])
 
   /** Achatamento gravado na forma: 0 na visao de cima (vira circulo). */
   const ach = useCallback(
