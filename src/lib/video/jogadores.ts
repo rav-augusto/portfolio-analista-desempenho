@@ -120,8 +120,11 @@ export class Detector {
     alturaPx: number,
     opts: { ladrilhos?: number; limiar?: number; aoProgredir?: (f: number, t: number) => void } = {},
   ): Promise<Deteccao> {
-    const n = Math.max(1, Math.min(3, opts.ladrilhos ?? 2))
-    const limiar = opts.limiar ?? 0.25
+    const n = Math.max(1, Math.min(4, opts.ladrilhos ?? 2))
+    // Limiar baixo de proposito: nesta escala o detector hesita, e um
+    // falso positivo o analista so' nao clica — um jogador perdido ele
+    // nao tem como marcar.
+    const limiar = opts.limiar ?? 0.18
     const t0 = performance.now()
 
     const pedacos = fatiar(larguraPx, alturaPx, n)
@@ -134,7 +137,11 @@ export class Detector {
     }
     opts.aoProgredir?.(pedacos.length, pedacos.length)
 
-    const caixas = suprimir(todas, 0.5).sort((a, b) => b.conf - a.conf)
+    // 0.68 e nao 0.5: o MESMO jogador visto em dois ladrilhos vizinhos
+    // da' sobreposicao alta (>0.8); dois jogadores colados dao media. A
+    // 0.5 o colado virava duplicata e sumia — foi assim que o atleta se
+    // perdeu no meio do grupo.
+    const caixas = suprimir(todas, 0.68).sort((a, b) => b.conf - a.conf)
     const alturas = caixas.map(c => c.h * alturaPx).sort((a, b) => a - b)
     const confs = caixas.map(c => c.conf).sort((a, b) => a - b)
     return {
@@ -295,13 +302,27 @@ function mediana(v: number[]): number {
   return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2
 }
 
-/** A caixa cujo centro esta' mais perto do clique, dentre as que o contem. */
+/**
+ * A caixa sob o clique, ou null.
+ *
+ * Devolver "a mais perto" quando nao ha' nenhuma era um erro grave: o
+ * detector perde jogador (perdeu justamente o atleta no primeiro teste
+ * de verdade), e ai o clique certo do analista seria sequestrado pro
+ * companheiro do lado. Marcacao no menino errado estraga a ficha de
+ * dois atletas e ninguem percebe. Sem caixa, vale o ponto clicado.
+ *
+ * A folga de 25% existe porque a caixa fica justa no corpo e o dedo
+ * cai no pe' ou no ombro.
+ */
 export function caixaNoPonto(caixas: CaixaJogador[], x: number, y: number): CaixaJogador | null {
-  const dentro = caixas.filter(c => x >= c.x && x <= c.x + c.w && y >= c.y && y <= c.y + c.h)
-  const alvo = dentro.length ? dentro : caixas
+  const folgaX = 0.25
+  const folgaY = 0.15
   let melhor: CaixaJogador | null = null
   let dist = Infinity
-  for (const c of alvo) {
+  for (const c of caixas) {
+    const fx = c.w * folgaX
+    const fy = c.h * folgaY
+    if (x < c.x - fx || x > c.x + c.w + fx || y < c.y - fy || y > c.y + c.h + fy) continue
     const d = Math.hypot(x - (c.x + c.w / 2), y - (c.y + c.h / 2))
     if (d < dist) { dist = d; melhor = c }
   }

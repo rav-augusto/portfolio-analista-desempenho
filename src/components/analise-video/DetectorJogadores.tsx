@@ -48,7 +48,7 @@ export function DetectorJogadores({
   const [medida, setMedida] = useState<MedidaDeteccao | null>(null)
   const [etapa, setEtapa] = useState<string | null>(null)
   const [erro, setErro] = useState<string | null>(null)
-  const [fino, setFino] = useState(true)
+  const [grade, setGrade] = useState(2)
   const [escolhida, setEscolhida] = useState<number | null>(null)
 
   // Quadro novo, leitura velha nao vale mais.
@@ -76,7 +76,7 @@ export function DetectorJogadores({
       ctx.drawImage(v, 0, 0, w, h)
 
       const r = await det.detectar(tela, w, h, {
-        ladrilhos: fino ? 2 : 1,
+        ladrilhos: grade,
         aoProgredir: (f, tot) => setEtapa(`Procurando jogadores… ${f}/${tot}`),
       })
       setFundo(tela.toDataURL('image/jpeg', 0.85))
@@ -87,7 +87,7 @@ export function DetectorJogadores({
     } finally {
       setEtapa(null)
     }
-  }, [videoRef, t, fino])
+  }, [videoRef, t, grade])
 
   const clicar = (e: React.MouseEvent<HTMLDivElement>) => {
     if (!caixas?.length || !podeEditar) return
@@ -95,9 +95,10 @@ export function DetectorJogadores({
     const x = (e.clientX - r.left) / r.width
     const y = (e.clientY - r.top) / r.height
     const c = caixaNoPonto(caixas, x, y)
-    if (!c) return
-    setEscolhida(caixas.indexOf(c))
-    onEscolher(pontoDaCaixa(c))
+    // Sem caixa sob o dedo, vale o ponto clicado. O detector perde
+    // jogador, e encaixar no vizinho seria marcar o menino errado.
+    setEscolhida(c ? caixas.indexOf(c) : null)
+    onEscolher(c ? pontoDaCaixa(c) : { x, y })
   }
 
   // O que qualifica a filmagem e' o TAMANHO do jogador, nao a
@@ -116,15 +117,18 @@ export function DetectorJogadores({
           {etapa ? <Loader2 className="w-4 h-4 animate-spin" /> : <Users className="w-4 h-4" />}
           {etapa ?? (caixas ? 'Procurar de novo' : 'Achar os jogadores')}
         </button>
-        <label className="inline-flex items-center gap-1.5 text-xs text-faint cursor-pointer">
-          <input
-            type="checkbox"
-            checked={fino}
-            onChange={e => setFino(e.target.checked)}
+        <label className="inline-flex items-center gap-1.5 text-xs text-faint">
+          olhar em
+          <select
+            value={grade}
+            onChange={e => setGrade(Number(e.target.value))}
             disabled={!!etapa}
-            className="accent-[var(--brand)]"
-          />
-          olhar em pedaços (acha mais, demora 5x)
+            className="bg-app border border-line rounded px-1.5 h-7 text-xs"
+          >
+            <option value={1}>1 passada (rápido)</option>
+            <option value={2}>5 passadas (normal)</option>
+            <option value={3}>10 passadas (fino)</option>
+          </select>
         </label>
       </div>
 
@@ -167,7 +171,7 @@ export function DetectorJogadores({
 
           <p className="text-xs text-faint">
             {caixas.length
-              ? <>Clique no atleta. O programa encaixa na caixa e põe a marcação nos pés dele.</>
+              ? <>Clique no atleta: dentro de uma caixa, a marcação encaixa nos pés dele; fora de todas, ela vai no ponto exato que você clicou.</>
               : <>Nenhum jogador encontrado neste quadro.</>}
           </p>
         </>
