@@ -576,6 +576,14 @@ export async function extrairRecorte(
 }
 
 
+/**
+ * Quantos instantes marcados ganham TAMBEM um recorte ampliado.
+ *
+ * Exportado porque a tela precisa dizer o mesmo numero. Estava escrito
+ * "4" la' e 3 aqui, e a tela riscava uma marca que na verdade ia junto.
+ */
+export const MAX_RECORTES = 3
+
 export type QuadroAmostrado = {
   dataUrl: string
   /** Segundo do video em que o quadro foi tirado. */
@@ -649,7 +657,7 @@ export async function amostrarLance(
   // O recorte ampliado custa um quadro a mais cada um, entao nao
   // acompanha todas as marcacoes: so' as primeiras.
   const comRecorte = new Set(
-    [...doAnalista.keys()].sort((i, j) => i - j).slice(0, opts.maxRecortes ?? 3)
+    [...doAnalista.keys()].sort((i, j) => i - j).slice(0, opts.maxRecortes ?? MAX_RECORTES)
   )
 
   const saida: QuadroAmostrado[] = []

@@ -10,6 +10,7 @@ import {
   detectarCortes, segmentar, extrairQuadro, amostrarLance,
   montarCartaoDaDecisao,
   type ProgressoCortes, type Sensibilidade,
+  MAX_RECORTES,
 } from '@/lib/video/cortes'
 import {
   MODELOS, calcularCusto,
@@ -1211,8 +1212,8 @@ function LanceEditor({
         <h4 className="text-sm font-semibold mb-1.5">Onde está o atleta</h4>
         {lance.marcacoes.length === 0 ? (
           <p className="text-xs text-muted">
-            Pause no momento certo e clique em cima dele no vídeo, arrastando até ele ficar no centro da mira.
-            Uma marca já basta para rastrear; as outras servem para corrigir onde o rastreio errar.
+            Abra o lance em quadros, logo abaixo do vídeo: o detector acha os jogadores e você diz qual é ele.
+            Uma marca já basta — a partir dela o botão “Seguir o atleta nos outros quadros” preenche o resto.
           </p>
         ) : (
           <div className="flex flex-wrap gap-1.5">
@@ -1220,9 +1221,9 @@ function LanceEditor({
               <span
                 key={i}
                 className={`inline-flex items-center gap-1.5 text-xs px-2 py-1 rounded-md ${
-                  i < 4 ? 'bg-surface-2' : 'bg-surface-2 opacity-50 line-through'
+                  i < MAX_RECORTES ? 'bg-surface-2' : 'bg-surface-2'
                 }`}
-                title={i < 4 ? undefined : 'Não vai para a leitura: só as 4 primeiras são enviadas'}
+                title={i < MAX_RECORTES ? 'Vai com recorte ampliado' : 'Vai como círculo no quadro inteiro'}
               >
                 {mmss(m.t)}
                 {canEdit && (
@@ -1234,9 +1235,11 @@ function LanceEditor({
             ))}
           </div>
         )}
-        {lance.marcacoes.length > 4 && (
-          <p className="text-xs text-caution mt-1.5">
-            Só as 4 primeiras marcas viram recorte ampliado. As demais continuam valendo como correção do rastreio.
+        {lance.marcacoes.length > MAX_RECORTES && (
+          <p className="text-xs text-faint mt-1.5">
+            Todas as marcas vão para a leitura, cada uma pondo o círculo no seu quadro. As {MAX_RECORTES} primeiras
+            ganham <strong className="text-soft">também</strong> um recorte ampliado do atleta — esse é que custa
+            um quadro a mais cada um, por isso o limite.
           </p>
         )}
 
@@ -1280,8 +1283,11 @@ function LanceEditor({
                 </>
               ) : (
                 <>
-                  Sem rastro, a IA só sabe onde ele está nos instantes que você marcou — nos outros ela adivinha
-                  entre os jogadores da mesma cor, e é por isso que devolve “sem base”.
+                  Atalho antigo, de antes do detector: casa pedaços de imagem quadro a quadro, sem saber o que é
+                  jogador. Erra quando ele encosta em outro atleta. Prefira o
+                  <strong className="text-soft"> “Seguir o atleta nos outros quadros”</strong>, na tira de quadros
+                  abaixo do vídeo — ali quem decide é o detector. Este aqui só ajuda a preencher instantes entre
+                  os dez quadros amostrados.
                 </>
               )}
             </p>
