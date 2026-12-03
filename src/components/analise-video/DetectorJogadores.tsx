@@ -19,8 +19,15 @@ import {
  *
  * E a medida que aparece embaixo não é enfeite: altura mediana da
  * caixa em pixels é o número que decide se esta filmagem serve. Abaixo
- * de ~40px nenhum detector acha o elenco inteiro, e o problema passa a
- * ser a câmera, não o algoritmo.
+ * de ~40px o detector perde gente, e o problema passa a ser a câmera,
+ * não o algoritmo.
+ *
+ * O que NÃO é medida de nada aqui: quantos jogadores apareceram. O
+ * analista trabalha em lance cortado, com a câmera fechada na jogada —
+ * seis a dez jogadores no quadro é o normal, não é defeito. E não
+ * atrapalha: quem decide a jogada são os que estão perto dele, e são
+ * justamente esses que o corte mantém. O que ficou fora do quadro
+ * ninguém sabe, nem o analista assistindo ao mesmo clipe.
  */
 export function DetectorJogadores({
   videoRef, t, onEscolher, podeEditar,
@@ -94,7 +101,9 @@ export function DetectorJogadores({
     onEscolher(pontoDaCaixa(c))
   }
 
-  const ok = medida && medida.alturaMedianaPx >= 40 && medida.jogadores >= 8
+  // O que qualifica a filmagem e' o TAMANHO do jogador, nao a
+  // quantidade: lance cortado mostra um pedaco do campo de proposito.
+  const ok = medida && medida.alturaMedianaPx >= 40 && medida.jogadores >= 3
 
   return (
     <div className="space-y-2">
@@ -177,10 +186,10 @@ export function DetectorJogadores({
           </p>
           <p className={ok ? 'text-green-500' : 'text-caution'}>
             {ok
-              ? 'Esta filmagem serve. Dá para seguir todo mundo e desenhar o bloco a partir das posições.'
+              ? `Serve. Com ${medida.alturaMedianaPx.toFixed(0)} px por jogador dá para marcar no clique e medir a distância entre eles. Num lance cortado é normal não aparecer o elenco todo — quem decide a jogada são os que estão perto dele, e esses o corte manteve.`
               : medida.alturaMedianaPx < 40
-                ? `Com ${medida.alturaMedianaPx.toFixed(0)} px de altura o detector perde a maior parte do elenco. O limite útil fica perto de 40 px — e quem resolve isso é a câmera (parada, aberta, resolução máxima), não o algoritmo.`
-                : 'Achou pouca gente para um jogo de 11. Provavelmente parte do campo está fora do quadro.'}
+                ? `Com ${medida.alturaMedianaPx.toFixed(0)} px de altura o detector perde gente. O limite útil fica perto de 40 px — e quem resolve isso é a câmera (parada, resolução máxima, sem reencode do YouTube), não o algoritmo.`
+                : 'Achou quase ninguém. Ou o quadro está fechado em um jogador só, ou vale tentar com “olhar em pedaços” ligado.'}
           </p>
         </div>
       )}
