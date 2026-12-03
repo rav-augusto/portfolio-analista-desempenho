@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react'
 import { useRouter, useParams } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
-import { ArrowLeft, Save, Loader2, HelpCircle, X, TrendingUp, MessageSquare } from 'lucide-react'
+import { ArrowLeft, Save, Loader2, HelpCircle, X, MessageSquare } from 'lucide-react'
 import { EscalaDescritor } from '@/components/avaliacao/EscalaDescritor'
 import { DIMS_20 } from '@/lib/stats/benchmark'
 import { buscarEvidenciaVideo, type EvidenciaVideo } from '@/lib/stats/evidencia-video'

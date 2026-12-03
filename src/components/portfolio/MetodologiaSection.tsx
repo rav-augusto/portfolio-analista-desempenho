@@ -1,15 +1,10 @@
 'use client'
 
 import {
-  ClipboardList,
   Video,
-  BarChart3,
-  MessageSquare,
-  Database,
   Users,
   Eye,
   Target,
-  Lightbulb
 } from 'lucide-react'
 
 const timelineItems = [

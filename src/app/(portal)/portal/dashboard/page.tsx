@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { useUser } from '@/hooks/useUser'
-import { Users, TrendingUp, Scale, Star, BarChart3, Trophy, Clock, User, FileDown, Target, Sparkles } from 'lucide-react'
+import { Users, TrendingUp, Scale, BarChart3, Trophy, Clock, User, FileDown, Target, Sparkles } from 'lucide-react'
 import {
   calcularEstatisticasJogo,
   calcularSerieAcumulada,

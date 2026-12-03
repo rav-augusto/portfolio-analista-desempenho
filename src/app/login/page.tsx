@@ -3,7 +3,6 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
-import { Button, Input } from '@/components/ui'
 import { CircleDot, LogIn, Loader2, ArrowLeft } from 'lucide-react'
 import Link from 'next/link'
 

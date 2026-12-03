@@ -3,11 +3,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useParams } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
-import { Plus, Pencil, Trash2, Star, Calendar, ArrowLeft, User, TrendingUp, Clock, Ruler, Scale, Activity, ArrowUp, ArrowDown, Minus, Gauge, Target } from 'lucide-react'
+import { Plus, Pencil, Trash2, Star, Calendar, ArrowLeft, User, TrendingUp, Clock, Ruler, Scale, Activity, ArrowUp, ArrowDown, Gauge, Target } from 'lucide-react'
 import Link from 'next/link'
 import { Chart as ChartJS, RadialLinearScale, PointElement, LineElement, Filler, Tooltip, Legend, CategoryScale, LinearScale } from 'chart.js'
 import { Radar, Line } from 'react-chartjs-2'
-import { PageHeader, StatCard, Card, CardHeader, CardTitle, Badge, Button, Spinner, EmptyState, Modal } from '@/components/app'
+import { StatCard, Card, CardHeader, CardTitle, Badge, Button, Spinner, EmptyState, Modal } from '@/components/app'
 import { FAIXAS, faixaPorIdade, idadeAnosEm } from '@/lib/stats/faixas'
 import { abrirBoletimRapidoParaImpressao, type PontoAvaliacaoRapida } from '@/lib/stats/boletim'
 

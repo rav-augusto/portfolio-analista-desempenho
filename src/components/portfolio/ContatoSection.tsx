@@ -1,6 +1,5 @@
 'use client'
 
-import { Button } from '@/components/ui'
 import { Mail, Phone, Send } from 'lucide-react'
 
 export function ContatoSection() {

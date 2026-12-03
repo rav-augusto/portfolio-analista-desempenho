@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useMemo } from 'react'
 import { createClient } from '@/lib/supabase/client'
-import { Users, Star, TrendingUp, BarChart3, Target, UserPlus, RefreshCw, Calendar, ArrowUp, ArrowDown, Minus, MessageSquare, HelpCircle, ChevronDown, ChevronUp, Scale } from 'lucide-react'
+import { Users, Star, TrendingUp, BarChart3, Target, UserPlus, RefreshCw, Calendar, ArrowUp, ArrowDown, Minus, HelpCircle, ChevronDown, ChevronUp, Scale } from 'lucide-react'
 import Link from 'next/link'
 import {
   Chart as ChartJS,

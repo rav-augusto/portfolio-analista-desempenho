@@ -8,7 +8,7 @@ import {
   Chart as ChartJS, RadialLinearScale, PointElement, LineElement, Filler, Tooltip, Legend, CategoryScale, LinearScale, BarElement,
 } from 'chart.js'
 import { Radar, Bar } from 'react-chartjs-2'
-import { PageHeader, Card, CardHeader, CardTitle, Badge, Select, Spinner, EmptyState } from '@/components/app'
+import { PageHeader, Card, CardHeader, CardTitle, Select, Spinner, EmptyState } from '@/components/app'
 
 ChartJS.register(RadialLinearScale, PointElement, LineElement, Filler, Tooltip, Legend, CategoryScale, LinearScale, BarElement)
 
