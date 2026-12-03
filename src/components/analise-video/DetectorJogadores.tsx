@@ -38,6 +38,10 @@ export function DetectorJogadores({
   podeEditar: boolean
 }) {
   const telaRef = useRef<HTMLCanvasElement>(null)
+  // O quadro detectado, guardado fora do React: o <canvas> de exibicao
+  // so' existe no DOM depois que as caixas entram no estado, entao nao
+  // da' pra desenhar nele na mesma funcao que detecta.
+  const quadroRef = useRef<HTMLCanvasElement | null>(null)
   const [caixas, setCaixas] = useState<CaixaJogador[] | null>(null)
   const [medida, setMedida] = useState<MedidaDeteccao | null>(null)
   const [etapa, setEtapa] = useState<string | null>(null)
@@ -73,22 +77,26 @@ export function DetectorJogadores({
         ladrilhos: fino ? 2 : 1,
         aoProgredir: (f, tot) => setEtapa(`Procurando jogadores… ${f}/${tot}`),
       })
+      quadroRef.current = tela
       setCaixas(r.caixas)
       setMedida(r.medida)
-
-      // Mostra o quadro embaixo das caixas.
-      const alvo = telaRef.current
-      if (alvo) {
-        alvo.width = w
-        alvo.height = h
-        alvo.getContext('2d')?.drawImage(tela, 0, 0)
-      }
     } catch (e) {
       setErro(e instanceof Error ? e.message : 'Falha ao rodar o detector.')
     } finally {
       setEtapa(null)
     }
   }, [videoRef, t, fino])
+
+  // Desenha o quadro DEPOIS que o <canvas> existe. Fazer isso junto com
+  // a deteccao deixava a tela preta com as caixas boiando no vazio.
+  useEffect(() => {
+    const alvo = telaRef.current
+    const src = quadroRef.current
+    if (!alvo || !src || !caixas) return
+    alvo.width = src.width
+    alvo.height = src.height
+    alvo.getContext('2d')?.drawImage(src, 0, 0)
+  }, [caixas])
 
   const clicar = (e: React.MouseEvent<HTMLDivElement>) => {
     if (!caixas?.length || !podeEditar) return
