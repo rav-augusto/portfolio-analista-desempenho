@@ -207,6 +207,18 @@ const dimensoesDEF = [
 // Todas as dimensoes
 const todasDimensoes = [...dimensoesCBF, ...dimensoesOFE, ...dimensoesDEF]
 
+// Estilos de linha para diferenciar linhas sobrepostas
+const lineStyles = [
+  { borderDash: [], pointStyle: 'circle' as const },
+  { borderDash: [5, 5], pointStyle: 'rect' as const },
+  { borderDash: [2, 2], pointStyle: 'triangle' as const },
+  { borderDash: [10, 5], pointStyle: 'rectRot' as const },
+  { borderDash: [], pointStyle: 'cross' as const },
+  { borderDash: [5, 5], pointStyle: 'star' as const },
+  { borderDash: [2, 2], pointStyle: 'crossRot' as const },
+  { borderDash: [10, 5], pointStyle: 'dash' as const },
+]
+
 export default function DashboardAtletasPage() {
   const [atletas, setAtletas] = useState<Atleta[]>([])
   const [atletaSelecionado, setAtletaSelecionado] = useState<string>('')
@@ -757,18 +769,6 @@ export default function DashboardAtletasPage() {
       ]
     }
   }, [avaliacaoSelecionada, dimensoesAtivas, activeTab])
-
-  // Estilos de linha para diferenciar linhas sobrepostas
-  const lineStyles = [
-    { borderDash: [], pointStyle: 'circle' as const },
-    { borderDash: [5, 5], pointStyle: 'rect' as const },
-    { borderDash: [2, 2], pointStyle: 'triangle' as const },
-    { borderDash: [10, 5], pointStyle: 'rectRot' as const },
-    { borderDash: [], pointStyle: 'cross' as const },
-    { borderDash: [5, 5], pointStyle: 'star' as const },
-    { borderDash: [2, 2], pointStyle: 'crossRot' as const },
-    { borderDash: [10, 5], pointStyle: 'dash' as const },
-  ]
 
   // Dados do grafico de evolucao (filtrado por dimensoesVisiveis)
   const evolucaoData = useMemo(() => {

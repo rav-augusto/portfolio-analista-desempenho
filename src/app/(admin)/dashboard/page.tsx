@@ -355,11 +355,14 @@ function SparklineCard({ data, atual, anterior }: { data: { label: string; count
 function DonutCard({ title, icon: Icon, buckets }: { title: string; icon: React.ComponentType<{ className?: string }>; buckets: Bucket[] }) {
   const total = buckets.reduce((s, b) => s + b.count, 0)
   const top = buckets.slice(0, 6)
-  let acc = 0
+  // Fatia i comeca onde as anteriores terminaram. Era um `let acc` mutado
+  // dentro do map; react-hooks/immutability reclama de reatribuir variavel
+  // capturada por closure no render, e sao 6 itens no maximo.
+  const antesDe = (i: number) => top.slice(0, i).reduce((s, x) => s + x.count, 0)
   const segments = top.map((b, i) => {
-    const start = total ? (acc / total) * 100 : 0
-    acc += b.count
-    const end = total ? (acc / total) * 100 : 0
+    const acumulado = antesDe(i)
+    const start = total ? (acumulado / total) * 100 : 0
+    const end = total ? ((acumulado + b.count) / total) * 100 : 0
     return `${DONUT_CORES[i % DONUT_CORES.length]} ${start}% ${end}%`
   })
   return (
