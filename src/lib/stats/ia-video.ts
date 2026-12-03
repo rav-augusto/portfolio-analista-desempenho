@@ -305,6 +305,15 @@ export function montarPromptLance(c: ContextoLance, totalQuadros: number): strin
       'Ele estava no jogo. Quando a sua leitura das imagens divergir do relato, o relato vale. ' +
       'Diga na justificativa quais notas se apoiam nele.'
     )
+    linhas.push(
+      'E o relato É BASE, não é contexto: uma dimensão que ele cobre NÃO vai para "sem_base". ' +
+      'Ele não está especulando — está contando o que viu de perto, que é exatamente a informação ' +
+      'que uma câmera de linha lateral, com o atleta ocupando trinta linhas de pixel, não tem como ' +
+      'dar: qual pé tocou, a qualidade do domínio, se ele pediu a bola, o que o treinador mandou. ' +
+      'Pontue a partir dele, ancorado no benchmark da posição e da categoria, e diga na ' +
+      'justificativa que a nota veio do relato e não da imagem. "sem_base" continua valendo, e ' +
+      'continua obrigatório, para o que nem a imagem nem o relato cobrem.'
+    )
     linhas.push('')
   }
 

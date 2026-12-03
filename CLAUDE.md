@@ -114,6 +114,31 @@ Commits recentes: ver `git log` — nao manter lista manual aqui (fica desatuali
 - [ ] Testar responsividade em dispositivos reais
 - [ ] Validar exportacao JPG da escalacao com elenco completo (11 titulares + suplentes + comissao)
 
+## Modulo de analise de video (ja existe, nao reconstruir)
+Pagina `(admin)/analise-video/[id]`. Tabelas `analises_video` / `lances_video`.
+Fluxo: carrega o MP4 local (nao sobe pro Storage) > detecta cortes por diferenca de
+quadro (`src/lib/video/cortes.ts`) > escolhe um lance > marca o atleta > rastreia >
+le com IA > desenha a decisao > baixa a devolutiva.
+
+- `src/lib/video/cortes.ts` — `detectarCortes`, `segmentar`, `extrairQuadro(ComMarca|Recorte)`,
+  `amostrarLance()` (amostra ~10 quadros do lance INTEIRO, nao so' onde foi clicado) e
+  `montarCartaoDaDecisao()` (a imagem que vai pro atleta/pai; usa canvas nativo).
+- `src/lib/video/rastreio.ts` — rastreamento ASSISTIDO do atleta: correlacao cruzada
+  normalizada nos 3 canais de cor + penalidade de cor e de salto + faixa vertical.
+  As marcacoes do analista sao ANCORAS de correcao. Abaixo de 0,35 de confianca ele
+  PARA. Nao tentar "melhorar os pesos" sem medir: ja foi pro ceu e pras arvores uma vez.
+- `src/components/analise-video/QuadroMarcavel.tsx` — video SEM `controls` (a barra
+  nativa comia os 48px de baixo do quadro) + barra propria + marcacao arrastavel + lupa 4x.
+- `src/components/analise-video/Ditado.tsx` — narracao por voz (Web Speech API do
+  navegador, Chrome/Edge, custo zero). Cai no campo `leitura_analista`.
+- `src/lib/stats/ia-video.ts` — prompt e parse da leitura. `/api/analise-lance` e' a rota.
+
+**O teto honesto desta feature:** na camera de linha lateral o atleta tem ~30 linhas de
+pixel e a bola some. Qual pe' tocou, qualidade do toque, numero da camisa NAO estao na
+imagem — nenhuma IA tira de la'. Por isso o relato do analista (ditado) tem precedencia
+no prompt e conta como BASE pra nota, nao como contexto. Melhorar isso de verdade passa
+por RESOLUCAO de origem, nao por prompt.
+
 ## Modulo de evolucao / benchmark (ja existe, nao reconstruir)
 Antes de propor "medir evolucao por idade", checar `src/lib/stats/`: `benchmark.ts` (nivel
 esperado por categoria U11-U17 x posicao, comparacao "acima/dentro/abaixo" nas 20 dimensoes CBF),

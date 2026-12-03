@@ -18,6 +18,7 @@ import {
 import { Fechamento } from '@/components/analise-video/Fechamento'
 import { DecisaoEditor, DECISOES, type Decisao } from '@/components/analise-video/DecisaoEditor'
 import { AlternativaIA } from '@/components/analise-video/AlternativaIA'
+import { Ditado } from '@/components/analise-video/Ditado'
 import { QuadroMarcavel } from '@/components/analise-video/QuadroMarcavel'
 import { rastrearAtleta, posicaoEm, type PontoRastro } from '@/lib/video/rastreio'
 import { NotasDoLance, PainelAoVivo, type NotaAnalista } from '@/components/analise-video/NotasDoLance'
@@ -1350,10 +1351,19 @@ function LanceEditor({
         onChange={e => onCampo({ leitura_analista: e.target.value })}
         disabled={!canEdit}
       />
+      {canEdit && (
+        <div className="-mt-2">
+          <Ditado
+            valor={lance.leitura_analista ?? ''}
+            onTexto={t => onCampo({ leitura_analista: t })}
+          />
+        </div>
+      )}
       <p className="text-xs text-faint -mt-2">
         Na câmera de linha lateral o atleta tem umas 30 linhas de pixel: qual pé tocou, número da camisa e
-        qualidade do toque não existem na imagem. Isso aqui vale mais que a leitura da IA — e quando você
-        pedir a leitura de novo, ela entra com precedência.
+        qualidade do toque não existem na imagem — e nenhuma IA tira de lá o que não foi filmado. Isso aqui
+        não é observação extra: é a informação principal. Com ela, a leitura deixa de devolver “sem base” e
+        passa a pontuar; sem ela, a IA só descreve vulto.
       </p>
     </Card>
   )
