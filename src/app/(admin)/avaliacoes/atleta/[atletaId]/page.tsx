@@ -10,6 +10,7 @@ import { Radar, Line } from 'react-chartjs-2'
 import { StatCard, Card, CardHeader, CardTitle, Badge, Button, Spinner, EmptyState, Modal } from '@/components/app'
 import { FAIXAS, faixaPorIdade, idadeAnosEm } from '@/lib/stats/faixas'
 import { abrirBoletimRapidoParaImpressao, type PontoAvaliacaoRapida } from '@/lib/stats/boletim'
+import type { AvaliacaoFisica } from '@/lib/stats/desenvolvimento'
 
 ChartJS.register(RadialLinearScale, PointElement, LineElement, Filler, Tooltip, Legend, CategoryScale, LinearScale)
 
@@ -23,11 +24,13 @@ type Avaliacao = {
   forca: number; velocidade: number; tecnica: number; dinamica: number; inteligencia: number; um_contra_um: number; atitude: number; potencial: number
   penetracao: number; cobertura_ofensiva: number; espaco_com_bola: number; espaco_sem_bola: number; mobilidade: number; unidade_ofensiva: number
   contencao: number; cobertura_defensiva: number; equilibrio_recuperacao: number; equilibrio_defensivo: number; concentracao_def: number; unidade_defensiva: number
-  altura_avaliacao: number | null; peso_avaliacao: number | null; envergadura: number | null
-  velocidade_10m: number | null; velocidade_30m: number | null; salto_vertical: number | null; agilidade_teste: number | null
-  yoyo_nivel: string | null; yoyo_distancia: number | null; idade_biologica: number | null; estagio_phv: string | null; sentar_alcancar: number | null
   jogos: { adversario: string; data_jogo: string } | { adversario: string; data_jogo: string }[] | null
 }
+
+// A avaliacao fisica e' periodica e tem tabela propria (`avaliacoes_fisicas`),
+// com datas que nao sao as dos jogos. `yoyo_nivel` nao esta' no tipo de
+// desenvolvimento.ts porque la' so' cabe o que vira serie numerica.
+type Fisica = AvaliacaoFisica & { yoyo_nivel: string | null }
 const getJogo = (jogos: Avaliacao['jogos']) => !jogos ? null : Array.isArray(jogos) ? jogos[0] || null : jogos
 
 const CBF8 = ['forca', 'velocidade', 'tecnica', 'dinamica', 'inteligencia', 'um_contra_um', 'atitude', 'potencial'] as const
@@ -73,6 +76,7 @@ export default function AvaliacoesAtletaPage() {
   const [atleta, setAtleta] = useState<Atleta | null>(null)
   const [avaliacoes, setAvaliacoes] = useState<Avaliacao[]>([])
   const [avaliacoesRapidas, setAvaliacoesRapidas] = useState<AvaliacaoRapidaItem[]>([])
+  const [fisicas, setFisicas] = useState<Fisica[]>([])
   const [loading, setLoading] = useState(true)
   const [aExcluir, setAExcluir] = useState<Avaliacao | null>(null)
   const [deleting, setDeleting] = useState(false)
@@ -80,11 +84,11 @@ export default function AvaliacoesAtletaPage() {
 
   useEffect(() => {
     const loadData = async () => {
-      const [respAtleta, respAvaliacoes, respRapidas] = await Promise.all([
+      const [respAtleta, respAvaliacoes, respRapidas, respFisicas] = await Promise.all([
         supabase.from('atletas').select('id, nome, posicao, foto_url, data_nascimento, clubes(nome)').eq('id', atletaId).single(),
         supabase
           .from('avaliacoes_atleta')
-          .select(`id, data_avaliacao, tipo, contexto_treino, minutos_jogados, gols, assistencias, forca, velocidade, tecnica, dinamica, inteligencia, um_contra_um, atitude, potencial, penetracao, cobertura_ofensiva, espaco_com_bola, espaco_sem_bola, mobilidade, unidade_ofensiva, contencao, cobertura_defensiva, equilibrio_recuperacao, equilibrio_defensivo, concentracao_def, unidade_defensiva, altura_avaliacao, peso_avaliacao, envergadura, velocidade_10m, velocidade_30m, salto_vertical, agilidade_teste, yoyo_nivel, yoyo_distancia, idade_biologica, estagio_phv, sentar_alcancar, jogos(adversario, data_jogo)`)
+          .select(`id, data_avaliacao, tipo, contexto_treino, minutos_jogados, gols, assistencias, forca, velocidade, tecnica, dinamica, inteligencia, um_contra_um, atitude, potencial, penetracao, cobertura_ofensiva, espaco_com_bola, espaco_sem_bola, mobilidade, unidade_ofensiva, contencao, cobertura_defensiva, equilibrio_recuperacao, equilibrio_defensivo, concentracao_def, unidade_defensiva, jogos(adversario, data_jogo)`)
           .eq('atleta_id', atletaId)
           .order('data_avaliacao', { ascending: false }),
         supabase
@@ -92,10 +96,16 @@ export default function AvaliacoesAtletaPage() {
           .select('id, data_avaliacao, faixa, notas')
           .eq('atleta_id', atletaId)
           .order('data_avaliacao', { ascending: false }),
+        supabase
+          .from('avaliacoes_fisicas')
+          .select('*')
+          .eq('atleta_id', atletaId)
+          .order('data_avaliacao', { ascending: true }),
       ])
       if (respAtleta.data) setAtleta(respAtleta.data)
       if (respAvaliacoes.data) setAvaliacoes(respAvaliacoes.data)
       if (respRapidas.data) setAvaliacoesRapidas(respRapidas.data as AvaliacaoRapidaItem[])
+      setFisicas((respFisicas.data as Fisica[]) ?? [])
       setLoading(false)
     }
     loadData()
@@ -144,7 +154,7 @@ export default function AvaliacoesAtletaPage() {
   const tipoLabel = (t: string) => ({ jogo: 'Jogo', treino: 'Treino', geral: 'Geral' } as Record<string, string>)[t] || t
 
   const cron = useMemo(() => [...avaliacoes].reverse(), [avaliacoes])
-  const serie = (key: keyof Avaliacao) => cron.map(av => av[key] as number | null)
+  const serieFis = (key: keyof Fisica) => fisicas.map(f => f[key] as number | null)
 
   const resumo = useMemo(() => {
     if (!avaliacoes.length) return null
@@ -181,7 +191,7 @@ export default function AvaliacoesAtletaPage() {
     plugins: { legend: { display: false } },
   }
 
-  const temFisico = avaliacoes.some(av => av.altura_avaliacao || av.peso_avaliacao || av.velocidade_10m || av.salto_vertical || av.yoyo_distancia || av.sentar_alcancar)
+  const temFisico = fisicas.some(f => f.altura_avaliacao || f.peso_avaliacao || f.velocidade_10m || f.salto_vertical || f.yoyo_distancia || f.sentar_alcancar)
 
   if (loading) return <div className="flex justify-center py-16"><Spinner size="lg" label="Carregando avaliações..." /></div>
 
@@ -275,33 +285,33 @@ export default function AvaliacoesAtletaPage() {
             <Card padding="lg" className="mb-4 sm:mb-6">
               <CardTitle className="mb-4 flex items-center gap-2"><Activity className="w-5 h-5 text-positive" />Evolução física</CardTitle>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                {cron.some(a => a.altura_avaliacao || a.peso_avaliacao || a.envergadura) && (
+                {fisicas.some(f => f.altura_avaliacao || f.peso_avaliacao || f.envergadura) && (
                   <div className="rounded-xl p-4 bg-app border border-line">
                     <h4 className="text-xs font-semibold text-info mb-3 uppercase tracking-wider flex items-center gap-2"><Ruler className="w-4 h-4" />Antropometria</h4>
                     <div className="space-y-2">
-                      <FisRow label="Altura" nums={serie('altura_avaliacao')} fmt={(v) => `${v.toFixed(2)}m`} deltaFmt={(d) => `${d > 0 ? '+' : ''}${(d * 100).toFixed(0)}cm`} better="up" />
-                      <FisRow label="Peso" nums={serie('peso_avaliacao')} fmt={(v) => `${v.toFixed(1)}kg`} deltaFmt={(d) => `${d > 0 ? '+' : ''}${d.toFixed(1)}kg`} better="neutral" />
-                      <FisRow label="Envergadura" nums={serie('envergadura')} fmt={(v) => `${v.toFixed(2)}m`} deltaFmt={(d) => `${d > 0 ? '+' : ''}${(d * 100).toFixed(0)}cm`} better="up" />
+                      <FisRow label="Altura" nums={serieFis('altura_avaliacao')} fmt={(v) => `${v.toFixed(2)}m`} deltaFmt={(d) => `${d > 0 ? '+' : ''}${(d * 100).toFixed(0)}cm`} better="up" />
+                      <FisRow label="Peso" nums={serieFis('peso_avaliacao')} fmt={(v) => `${v.toFixed(1)}kg`} deltaFmt={(d) => `${d > 0 ? '+' : ''}${d.toFixed(1)}kg`} better="neutral" />
+                      <FisRow label="Envergadura" nums={serieFis('envergadura')} fmt={(v) => `${v.toFixed(2)}m`} deltaFmt={(d) => `${d > 0 ? '+' : ''}${(d * 100).toFixed(0)}cm`} better="up" />
                     </div>
                   </div>
                 )}
-                {cron.some(a => a.velocidade_10m || a.velocidade_30m || a.salto_vertical || a.agilidade_teste) && (
+                {fisicas.some(f => f.velocidade_10m || f.velocidade_30m || f.salto_vertical || f.agilidade_teste) && (
                   <div className="rounded-xl p-4 bg-app border border-line">
                     <h4 className="text-xs font-semibold text-brand mb-3 uppercase tracking-wider flex items-center gap-2"><TrendingUp className="w-4 h-4" />Testes físicos</h4>
                     <div className="space-y-2">
-                      <FisRow label="10m" nums={serie('velocidade_10m')} fmt={(v) => `${v.toFixed(2)}s`} deltaFmt={(d) => `${d > 0 ? '+' : ''}${d.toFixed(2)}s`} better="down" />
-                      <FisRow label="30m" nums={serie('velocidade_30m')} fmt={(v) => `${v.toFixed(2)}s`} deltaFmt={(d) => `${d > 0 ? '+' : ''}${d.toFixed(2)}s`} better="down" />
-                      <FisRow label="Salto" nums={serie('salto_vertical')} fmt={(v) => `${v.toFixed(0)}cm`} deltaFmt={(d) => `${d > 0 ? '+' : ''}${d.toFixed(0)}cm`} better="up" />
-                      <FisRow label="Agilidade" nums={serie('agilidade_teste')} fmt={(v) => `${v.toFixed(2)}s`} deltaFmt={(d) => `${d > 0 ? '+' : ''}${d.toFixed(2)}s`} better="down" />
+                      <FisRow label="10m" nums={serieFis('velocidade_10m')} fmt={(v) => `${v.toFixed(2)}s`} deltaFmt={(d) => `${d > 0 ? '+' : ''}${d.toFixed(2)}s`} better="down" />
+                      <FisRow label="30m" nums={serieFis('velocidade_30m')} fmt={(v) => `${v.toFixed(2)}s`} deltaFmt={(d) => `${d > 0 ? '+' : ''}${d.toFixed(2)}s`} better="down" />
+                      <FisRow label="Salto" nums={serieFis('salto_vertical')} fmt={(v) => `${v.toFixed(0)}cm`} deltaFmt={(d) => `${d > 0 ? '+' : ''}${d.toFixed(0)}cm`} better="up" />
+                      <FisRow label="Agilidade" nums={serieFis('agilidade_teste')} fmt={(v) => `${v.toFixed(2)}s`} deltaFmt={(d) => `${d > 0 ? '+' : ''}${d.toFixed(2)}s`} better="down" />
                     </div>
                   </div>
                 )}
-                {cron.some(a => a.yoyo_distancia || a.sentar_alcancar) && (
+                {fisicas.some(f => f.yoyo_distancia || f.sentar_alcancar) && (
                   <div className="rounded-xl p-4 bg-app border border-line">
                     <h4 className="text-xs font-semibold text-purple-400 mb-3 uppercase tracking-wider flex items-center gap-2"><Scale className="w-4 h-4" />Resist. e flex.</h4>
                     <div className="space-y-2">
-                      <FisRow label="Yo-Yo" nums={serie('yoyo_distancia')} fmt={(v) => `${v}m`} deltaFmt={(d) => `${d > 0 ? '+' : ''}${d}m`} better="up" sub={[...cron].reverse().find(a => a.yoyo_nivel)?.yoyo_nivel ? `Nv ${[...cron].reverse().find(a => a.yoyo_nivel)!.yoyo_nivel}` : undefined} />
-                      <FisRow label="Flexibilidade" nums={serie('sentar_alcancar')} fmt={(v) => `${v.toFixed(0)}cm`} deltaFmt={(d) => `${d > 0 ? '+' : ''}${d.toFixed(0)}cm`} better="up" />
+                      <FisRow label="Yo-Yo" nums={serieFis('yoyo_distancia')} fmt={(v) => `${v}m`} deltaFmt={(d) => `${d > 0 ? '+' : ''}${d}m`} better="up" sub={[...fisicas].reverse().find(f => f.yoyo_nivel)?.yoyo_nivel ? `Nv ${[...fisicas].reverse().find(f => f.yoyo_nivel)!.yoyo_nivel}` : undefined} />
+                      <FisRow label="Flexibilidade" nums={serieFis('sentar_alcancar')} fmt={(v) => `${v.toFixed(0)}cm`} deltaFmt={(d) => `${d > 0 ? '+' : ''}${d.toFixed(0)}cm`} better="up" />
                     </div>
                   </div>
                 )}

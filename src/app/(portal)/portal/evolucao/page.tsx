@@ -7,6 +7,7 @@ import { Star, TrendingUp, ArrowUp, ArrowDown, Minus, Gauge, Baby, Activity } fr
 import { Chart as ChartJS, RadialLinearScale, PointElement, LineElement, Filler, Tooltip, Legend, CategoryScale, LinearScale } from 'chart.js'
 import { Radar, Line } from 'react-chartjs-2'
 import { PageHeader, StatCard, Card, CardHeader, CardTitle, Badge, Select, Spinner, EmptyState } from '@/components/app'
+import type { AvaliacaoFisica } from '@/lib/stats/desenvolvimento'
 
 ChartJS.register(RadialLinearScale, PointElement, LineElement, Filler, Tooltip, Legend, CategoryScale, LinearScale)
 
@@ -17,10 +18,12 @@ type Avaliacao = {
   contencao: number | null; cobertura_defensiva: number | null; equilibrio_recuperacao: number | null; equilibrio_defensivo: number | null; concentracao_def: number | null; unidade_defensiva: number | null
   pontos_fortes: string | null; pontos_desenvolver: string | null
   jogos: { adversario: string; data_jogo: string } | null
-  altura_avaliacao: number | null; peso_avaliacao: number | null; envergadura: number | null
-  velocidade_10m: number | null; velocidade_30m: number | null; salto_vertical: number | null; agilidade_teste: number | null
-  yoyo_nivel: string | null; yoyo_distancia: number | null; idade_biologica: number | null; estagio_phv: string | null; sentar_alcancar: number | null
 }
+
+// A avaliacao fisica tem cadencia propria (tabela `avaliacoes_fisicas`), com datas
+// que nao sao as dos jogos. `yoyo_nivel` nao entra no tipo de desenvolvimento.ts
+// porque la' so' cabe o que vira serie numerica, mas a tela mostra o nivel.
+type Fisica = AvaliacaoFisica & { yoyo_nivel: string | null }
 
 const dimensoesCBF = [
   { key: 'forca', label: 'Força' }, { key: 'velocidade', label: 'Velocidade' }, { key: 'tecnica', label: 'Técnica' }, { key: 'dinamica', label: 'Dinâmica' },
@@ -58,6 +61,7 @@ function Evo({ label, nums, fmt, deltaFmt, better = 'up', sub }: {
 
 export default function EvolucaoPage() {
   const [avaliacoes, setAvaliacoes] = useState<Avaliacao[]>([])
+  const [fisicas, setFisicas] = useState<Fisica[]>([])
   const [loading, setLoading] = useState(true)
   const [selectedDimensao, setSelectedDimensao] = useState<string>('all')
   const [filtroTipo, setFiltroTipo] = useState('')
@@ -65,35 +69,44 @@ export default function EvolucaoPage() {
   const supabase = createClient()
   const { user: usuario, isLoading: userLoading } = useUser()
 
-  useEffect(() => {
-    if (!userLoading && usuario?.atleta_id) loadData()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [userLoading, usuario])
+  const atletaId = usuario?.atleta_id ?? null
 
-  const loadData = async () => {
-    if (!usuario?.atleta_id) return
-    const { data } = await supabase
-      .from('avaliacoes_atleta')
-      .select(`*, jogos(adversario, data_jogo), altura_avaliacao, peso_avaliacao, envergadura, velocidade_10m, velocidade_30m, salto_vertical, agilidade_teste, yoyo_nivel, yoyo_distancia, idade_biologica, estagio_phv, sentar_alcancar`)
-      .eq('atleta_id', usuario.atleta_id)
-      .order('data_avaliacao', { ascending: true })
-    if (data) setAvaliacoes(data)
-    setLoading(false)
-  }
+  useEffect(() => {
+    if (userLoading || !atletaId) return
+    const carregar = async () => {
+      const [resp, respFis] = await Promise.all([
+        supabase
+          .from('avaliacoes_atleta')
+          .select(`*, jogos(adversario, data_jogo)`)
+          .eq('atleta_id', atletaId)
+          .order('data_avaliacao', { ascending: true }),
+        supabase
+          .from('avaliacoes_fisicas')
+          .select('*')
+          .eq('atleta_id', atletaId)
+          .order('data_avaliacao', { ascending: true }),
+      ])
+      if (resp.data) setAvaliacoes(resp.data)
+      setFisicas((respFis.data as Fisica[]) ?? [])
+      setLoading(false)
+    }
+    carregar()
+  }, [userLoading, atletaId, supabase])
 
   const variacaoIcon = (v: number) => v > 0 ? <ArrowUp className="w-4 h-4" /> : v < 0 ? <ArrowDown className="w-4 h-4" /> : <Minus className="w-4 h-4" />
   const variacaoClass = (v: number) => v > 0 ? 'text-positive' : v < 0 ? 'text-negative' : 'text-faint'
 
-  const serie = (key: keyof Avaliacao) => avaliacoes.map(av => av[key] as number | null)
+  const serieFis = (key: keyof Fisica) => fisicas.map(f => f[key] as number | null)
 
   const kpis = useMemo(() => {
-    if (!avaliacoes.length) return null
+    if (!avaliacoes.length && !fisicas.length) return null
     const medias = avaliacoes.map(mediaGeral)
     const trendTotal = medias.length > 1 ? medias[medias.length - 1] - medias[0] : 0
-    const idadeBio = [...avaliacoes].reverse().find(a => a.idade_biologica != null)?.idade_biologica ?? null
-    const fase = [...avaliacoes].reverse().find(a => a.estagio_phv)?.estagio_phv ?? null
-    return { mediaAtual: medias[medias.length - 1], trendTotal, idadeBio, fase }
-  }, [avaliacoes])
+    const daUltimaFisica = [...fisicas].reverse()
+    const idadeBio = daUltimaFisica.find(f => f.idade_biologica != null)?.idade_biologica ?? null
+    const fase = daUltimaFisica.find(f => f.estagio_phv)?.estagio_phv ?? null
+    return { mediaAtual: medias.length ? medias[medias.length - 1] : null, trendTotal, idadeBio, fase }
+  }, [avaliacoes, fisicas])
 
   const evolutionData = {
     labels: avaliacoes.map(av => new Date(av.data_avaliacao).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' })),
@@ -130,20 +143,20 @@ export default function EvolucaoPage() {
 
   if (loading || userLoading) return <div className="min-h-[400px] flex items-center justify-center"><Spinner size="lg" label="Carregando evolução..." /></div>
 
-  const temFisico = avaliacoes.some(av => av.altura_avaliacao || av.peso_avaliacao || av.velocidade_10m || av.salto_vertical || av.yoyo_distancia || av.sentar_alcancar)
+  const temFisico = fisicas.some(f => f.altura_avaliacao || f.peso_avaliacao || f.velocidade_10m || f.salto_vertical || f.yoyo_distancia || f.sentar_alcancar)
 
   return (
     <div>
       <PageHeader eyebrow="Portal do atleta" title="Minha evolução" description="Acompanhe o seu desenvolvimento ao longo do tempo" />
 
-      {avaliacoes.length === 0 ? (
+      {avaliacoes.length === 0 && fisicas.length === 0 ? (
         <EmptyState icon={TrendingUp} title="Nenhuma avaliação ainda" description="As suas avaliações aparecerão aqui assim que forem registradas." />
       ) : (
         <>
           {/* KPIs com maturação em destaque */}
           {kpis && (
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-4 sm:mb-6">
-              <StatCard label="Média atual" value={kpis.mediaAtual.toFixed(1).replace('.', ',')} icon={Gauge} tone="brand"
+              <StatCard label="Média atual" value={kpis.mediaAtual != null ? kpis.mediaAtual.toFixed(1).replace('.', ',') : '—'} icon={Gauge} tone="brand"
                 meta={kpis.trendTotal !== 0 ? <span className={kpis.trendTotal > 0 ? 'text-positive font-semibold' : 'text-negative font-semibold'}>{kpis.trendTotal > 0 ? '+' : ''}{kpis.trendTotal.toFixed(1).replace('.', ',')} no total</span> : undefined} />
               <StatCard label="Idade biológica" value={kpis.idadeBio != null ? kpis.idadeBio.toFixed(1).replace('.', ',') : '—'} icon={Baby} tone="info" meta="maturação" />
               <StatCard label="Fase PHV" value={faseLabel(kpis.fase)} icon={Activity} tone="positive" meta="pico de crescimento" />
@@ -151,7 +164,8 @@ export default function EvolucaoPage() {
             </div>
           )}
 
-          {/* Gráfico de evolução */}
+          {/* Gráfico de evolução (da avaliacao de jogo) */}
+          {avaliacoes.length > 0 && (
           <Card padding="lg" className="mb-4 sm:mb-6">
             <CardHeader>
               <CardTitle>Evolução ao longo do tempo</CardTitle>
@@ -162,6 +176,7 @@ export default function EvolucaoPage() {
             </CardHeader>
             <div className="h-[280px]"><Line data={evolutionData} options={evolutionOptions} /></div>
           </Card>
+          )}
 
           {/* Radar primeira vs última */}
           {avaliacoes.length >= 2 && radarData && (
@@ -198,34 +213,34 @@ export default function EvolucaoPage() {
           {temFisico && (
             <Card padding="lg" className="mb-4 sm:mb-6">
               <CardTitle className="mb-4">Evolução física</CardTitle>
-              {(avaliacoes.some(a => a.altura_avaliacao || a.peso_avaliacao || a.envergadura)) && (
+              {fisicas.some(f => f.altura_avaliacao || f.peso_avaliacao || f.envergadura) && (
                 <div className="mb-5">
                   <p className="text-xs font-semibold text-info uppercase tracking-wider mb-3">Antropométricos</p>
                   <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                    <Evo label="Altura" nums={serie('altura_avaliacao')} fmt={(v) => `${v.toFixed(2)}m`} deltaFmt={(d) => `${d > 0 ? '+' : ''}${(d * 100).toFixed(0)}cm`} better="up" />
-                    <Evo label="Peso" nums={serie('peso_avaliacao')} fmt={(v) => `${v.toFixed(1)}kg`} deltaFmt={(d) => `${d > 0 ? '+' : ''}${d.toFixed(1)}kg`} better="neutral" />
-                    <Evo label="Envergadura" nums={serie('envergadura')} fmt={(v) => `${v.toFixed(2)}m`} deltaFmt={(d) => `${d > 0 ? '+' : ''}${(d * 100).toFixed(0)}cm`} better="up" />
-                    <Evo label="IMC" nums={avaliacoes.map(a => a.altura_avaliacao && a.peso_avaliacao ? a.peso_avaliacao / (a.altura_avaliacao ** 2) : null)} fmt={(v) => v.toFixed(1)} deltaFmt={(d) => `${d > 0 ? '+' : ''}${d.toFixed(1)}`} better="neutral" />
+                    <Evo label="Altura" nums={serieFis('altura_avaliacao')} fmt={(v) => `${v.toFixed(2)}m`} deltaFmt={(d) => `${d > 0 ? '+' : ''}${(d * 100).toFixed(0)}cm`} better="up" />
+                    <Evo label="Peso" nums={serieFis('peso_avaliacao')} fmt={(v) => `${v.toFixed(1)}kg`} deltaFmt={(d) => `${d > 0 ? '+' : ''}${d.toFixed(1)}kg`} better="neutral" />
+                    <Evo label="Envergadura" nums={serieFis('envergadura')} fmt={(v) => `${v.toFixed(2)}m`} deltaFmt={(d) => `${d > 0 ? '+' : ''}${(d * 100).toFixed(0)}cm`} better="up" />
+                    <Evo label="IMC" nums={fisicas.map(f => f.altura_avaliacao && f.peso_avaliacao ? f.peso_avaliacao / (f.altura_avaliacao ** 2) : null)} fmt={(v) => v.toFixed(1)} deltaFmt={(d) => `${d > 0 ? '+' : ''}${d.toFixed(1)}`} better="neutral" />
                   </div>
                 </div>
               )}
-              {(avaliacoes.some(a => a.velocidade_10m || a.velocidade_30m || a.salto_vertical || a.agilidade_teste)) && (
+              {fisicas.some(f => f.velocidade_10m || f.velocidade_30m || f.salto_vertical || f.agilidade_teste) && (
                 <div className="mb-5">
                   <p className="text-xs font-semibold text-positive uppercase tracking-wider mb-3">Testes físicos</p>
                   <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                    <Evo label="Sprint 10m" nums={serie('velocidade_10m')} fmt={(v) => `${v.toFixed(2)}s`} deltaFmt={(d) => `${d > 0 ? '+' : ''}${d.toFixed(2)}s`} better="down" />
-                    <Evo label="Sprint 30m" nums={serie('velocidade_30m')} fmt={(v) => `${v.toFixed(2)}s`} deltaFmt={(d) => `${d > 0 ? '+' : ''}${d.toFixed(2)}s`} better="down" />
-                    <Evo label="Salto vertical" nums={serie('salto_vertical')} fmt={(v) => `${v.toFixed(0)}cm`} deltaFmt={(d) => `${d > 0 ? '+' : ''}${d.toFixed(0)}cm`} better="up" />
-                    <Evo label="Agilidade" nums={serie('agilidade_teste')} fmt={(v) => `${v.toFixed(2)}s`} deltaFmt={(d) => `${d > 0 ? '+' : ''}${d.toFixed(2)}s`} better="down" />
+                    <Evo label="Sprint 10m" nums={serieFis('velocidade_10m')} fmt={(v) => `${v.toFixed(2)}s`} deltaFmt={(d) => `${d > 0 ? '+' : ''}${d.toFixed(2)}s`} better="down" />
+                    <Evo label="Sprint 30m" nums={serieFis('velocidade_30m')} fmt={(v) => `${v.toFixed(2)}s`} deltaFmt={(d) => `${d > 0 ? '+' : ''}${d.toFixed(2)}s`} better="down" />
+                    <Evo label="Salto vertical" nums={serieFis('salto_vertical')} fmt={(v) => `${v.toFixed(0)}cm`} deltaFmt={(d) => `${d > 0 ? '+' : ''}${d.toFixed(0)}cm`} better="up" />
+                    <Evo label="Agilidade" nums={serieFis('agilidade_teste')} fmt={(v) => `${v.toFixed(2)}s`} deltaFmt={(d) => `${d > 0 ? '+' : ''}${d.toFixed(2)}s`} better="down" />
                   </div>
                 </div>
               )}
-              {(avaliacoes.some(a => a.yoyo_distancia || a.sentar_alcancar)) && (
+              {fisicas.some(f => f.yoyo_distancia || f.sentar_alcancar) && (
                 <div>
                   <p className="text-xs font-semibold text-purple-400 uppercase tracking-wider mb-3">Resistência e flexibilidade</p>
                   <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                    <Evo label="Yo-Yo Test" nums={serie('yoyo_distancia')} fmt={(v) => `${v}m`} deltaFmt={(d) => `${d > 0 ? '+' : ''}${d}m`} better="up" sub={[...avaliacoes].reverse().find(a => a.yoyo_nivel)?.yoyo_nivel ? `Nível ${[...avaliacoes].reverse().find(a => a.yoyo_nivel)!.yoyo_nivel}` : undefined} />
-                    <Evo label="Flexibilidade" nums={serie('sentar_alcancar')} fmt={(v) => `${v.toFixed(0)}cm`} deltaFmt={(d) => `${d > 0 ? '+' : ''}${d.toFixed(0)}cm`} better="up" />
+                    <Evo label="Yo-Yo Test" nums={serieFis('yoyo_distancia')} fmt={(v) => `${v}m`} deltaFmt={(d) => `${d > 0 ? '+' : ''}${d}m`} better="up" sub={[...fisicas].reverse().find(f => f.yoyo_nivel)?.yoyo_nivel ? `Nível ${[...fisicas].reverse().find(f => f.yoyo_nivel)!.yoyo_nivel}` : undefined} />
+                    <Evo label="Flexibilidade" nums={serieFis('sentar_alcancar')} fmt={(v) => `${v.toFixed(0)}cm`} deltaFmt={(d) => `${d > 0 ? '+' : ''}${d.toFixed(0)}cm`} better="up" />
                   </div>
                 </div>
               )}
@@ -233,6 +248,7 @@ export default function EvolucaoPage() {
           )}
 
           {/* Histórico */}
+          {avaliacoes.length > 0 && (
           <Card padding="lg">
             <CardHeader>
               <CardTitle>Histórico de avaliações</CardTitle>
@@ -275,6 +291,7 @@ export default function EvolucaoPage() {
               })}
             </div>
           </Card>
+          )}
         </>
       )}
     </div>
