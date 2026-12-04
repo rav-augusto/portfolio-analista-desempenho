@@ -60,10 +60,11 @@ src/hooks/
 - `escalacoes` / `escalacao_atletas` / `escalacao_staff` - Escalacao com titulares/suplentes/comissao + adversario/competicao/local/horarios (campos proprios, NAO vinculados a `jogos`)
 - `analises_jogo` / `prints_taticos` - Analise tatica de ADVERSARIO (7 abas: org. ofensiva/defensiva, transicoes, bolas paradas)
 - `avaliacoes_atleta` - Avaliacoes tecnicas (8 dimensoes CBF + OFE/DEF)
+- `avaliacoes_fisicas` - Avaliacao fisica PERIODICA, tabela propria (migracao 008), pagina `avaliacao-fisica`. E a fonte VIVA do fisico. As colunas fisicas que ainda existem em `avaliacoes_atleta` (migracao 006) sao backup congelado: ninguem escreve nelas desde a 008, NAO ler de la. Ja aconteceu — portal/evolucao e avaliacoes/atleta liam o backup e mostravam fisico velho
 - `anotacoes_taticas` - Desenho (formas JSONB) em cima de uma foto/print, vinculado a 1 atleta — devolutiva individual
 - `pranchetas` - Desenho (formas JSONB) em campo em branco, vinculado a 1 clube — esquema/jogada do zero
 
-### Campos de Avaliacao Fisica (006_avaliacao_fisica.sql)
+### Campos de Avaliacao Fisica (tabela `avaliacoes_fisicas`, migracao 008)
 - Antropometricos: altura, peso, envergadura
 - Velocidade: 10m, 30m
 - Potencia: salto vertical, agilidade
