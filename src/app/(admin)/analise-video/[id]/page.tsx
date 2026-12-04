@@ -1305,6 +1305,9 @@ function LanceEditor({
         Qual deles basta é coisa de medir, não de opinar: leia o mesmo lance nos dois e compare as leituras.
         A diferença de preço é de metade.
       </p>
+      {ultimoCusto && (
+        <p className="text-xs text-faint -mt-1">Medido na última leitura: {ultimoCusto}</p>
+      )}
 
       <div className="flex flex-wrap items-center gap-2">
         <Button onClick={onAnalisar} disabled={analisando || !canEdit}>
