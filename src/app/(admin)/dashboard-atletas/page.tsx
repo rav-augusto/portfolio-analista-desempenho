@@ -207,18 +207,6 @@ const dimensoesDEF = [
 // Todas as dimensoes
 const todasDimensoes = [...dimensoesCBF, ...dimensoesOFE, ...dimensoesDEF]
 
-// Estilos de linha para diferenciar linhas sobrepostas
-const lineStyles = [
-  { borderDash: [], pointStyle: 'circle' as const },
-  { borderDash: [5, 5], pointStyle: 'rect' as const },
-  { borderDash: [2, 2], pointStyle: 'triangle' as const },
-  { borderDash: [10, 5], pointStyle: 'rectRot' as const },
-  { borderDash: [], pointStyle: 'cross' as const },
-  { borderDash: [5, 5], pointStyle: 'star' as const },
-  { borderDash: [2, 2], pointStyle: 'crossRot' as const },
-  { borderDash: [10, 5], pointStyle: 'dash' as const },
-]
-
 export default function DashboardAtletasPage() {
   const [atletas, setAtletas] = useState<Atleta[]>([])
   const [atletaSelecionado, setAtletaSelecionado] = useState<string>('')
@@ -228,8 +216,6 @@ export default function DashboardAtletasPage() {
   const [search, setSearch] = useState('')
   const [activeTab, setActiveTab] = useState<'geral' | 'cbf' | 'ofe' | 'def'>('geral')
   const [avaliacaoIndex, setAvaliacaoIndex] = useState<number>(-1) // -1 = última
-  const [modeloComparativo, setModeloComparativo] = useState<1 | 2 | 3 | 4>(1)
-  const [dimensoesVisiveis, setDimensoesVisiveis] = useState<string[]>(dimensoesCBF.map(d => d.key)) // Começa com CBF
   const [avaliacoesPosicao, setAvaliacoesPosicao] = useState<AvaliacaoComPosicao[]>([]) // agregado p/ comparativo por posição
   const [perfisRaw, setPerfisRaw] = useState<{ atleta_id: string; posicao: string | null; vals: Record<string, number> }[]>([]) // perfis (20 dims) p/ percentis
   const [avaliacoesFisicas, setAvaliacoesFisicas] = useState<AvaliacaoFisica[]>([]) // avaliacoes fisicas separadas
@@ -664,17 +650,6 @@ export default function DashboardAtletasPage() {
     }
   }, [avaliacoes])
 
-  // Detalhes das assistências
-  const assistDetalhes = useMemo(() => {
-    const passe = avaliacoes.reduce((acc, a) => acc + (a.assist_passe || 0), 0)
-    const cruzamento = avaliacoes.reduce((acc, a) => acc + (a.assist_cruzamento || 0), 0)
-    const lancamento = avaliacoes.reduce((acc, a) => acc + (a.assist_lancamento || 0), 0)
-    const bolaParada = avaliacoes.reduce((acc, a) => acc + (a.assist_bola_parada || 0), 0)
-    const total = passe + cruzamento + lancamento + bolaParada
-
-    return { passe, cruzamento, lancamento, bolaParada, total }
-  }, [avaliacoes])
-
   // Dados do gráfico de minutagem
   const minutagemChartData = useMemo(() => {
     if (minutosData.avaliacoes.length === 0) return null
@@ -769,66 +744,6 @@ export default function DashboardAtletasPage() {
       ]
     }
   }, [avaliacaoSelecionada, dimensoesAtivas, activeTab])
-
-  // Dados do grafico de evolucao (filtrado por dimensoesVisiveis)
-  const evolucaoData = useMemo(() => {
-    if (avaliacoes.length === 0) {
-      return { labels: [], datasets: [] }
-    }
-
-    const labels = avaliacoes.map(a => {
-      const date = new Date(a.data_avaliacao + 'T12:00:00')
-      return date.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' })
-    })
-
-    // Filtrar apenas as dimensões visíveis
-    const dimensoesFiltradas = todasDimensoes.filter(d => dimensoesVisiveis.includes(d.key))
-
-    return {
-      labels,
-      datasets: dimensoesFiltradas.map((d, index) => ({
-        label: d.label,
-        data: avaliacoes.map(a => a[d.key as keyof Avaliacao] as number || 0),
-        borderColor: d.color,
-        backgroundColor: d.color + '20',
-        tension: 0.3,
-        fill: false,
-        borderWidth: 2,
-        pointRadius: 4,
-        pointHoverRadius: 6,
-        pointBackgroundColor: d.color,
-        pointBorderColor: '#1e293b',
-        pointBorderWidth: 1,
-        ...lineStyles[index % lineStyles.length]
-      }))
-    }
-  }, [avaliacoes, dimensoesVisiveis])
-
-  // Dados do grafico de media por dimensao
-  const mediaPorDimensaoData = useMemo(() => {
-    if (avaliacoes.length === 0) {
-      return { labels: [], datasets: [] }
-    }
-
-    const medias = dimensoesAtivas.map(d => {
-      const valores = avaliacoes.map(a => a[d.key as keyof Avaliacao] as number || 0).filter(v => v > 0)
-      if (valores.length === 0) return 0
-      return valores.reduce((a, b) => a + b, 0) / valores.length
-    })
-
-    return {
-      labels: dimensoesAtivas.map(d => d.shortLabel),
-      datasets: [
-        {
-          label: 'Media',
-          data: medias,
-          backgroundColor: dimensoesAtivas.map(d => d.color + '80'),
-          borderColor: dimensoesAtivas.map(d => d.color),
-          borderWidth: 2
-        }
-      ]
-    }
-  }, [avaliacoes, dimensoesAtivas])
 
   // Dados comparativo primeira vs última avaliação
   const comparativoData = useMemo(() => {
@@ -947,35 +862,6 @@ export default function DashboardAtletasPage() {
       def: calcMedia(dimensoesDEF)
     }
   }, [avaliacaoSelecionada])
-
-  // Modelo 2: Radar antes vs depois
-  const radarAntesDepois = useMemo(() => {
-    if (avaliacoes.length < 2) return null
-    const primeira = avaliacoes[0]
-    const ultima = avaliacoes[avaliacoes.length - 1]
-
-    return {
-      labels: dimensoesCBF.map(d => d.shortLabel),
-      datasets: [
-        {
-          label: 'Primeira',
-          data: dimensoesCBF.map(d => primeira[d.key as keyof Avaliacao] as number || 0),
-          backgroundColor: 'rgba(100, 116, 139, 0.2)',
-          borderColor: '#64748b',
-          borderWidth: 2,
-          pointBackgroundColor: '#64748b'
-        },
-        {
-          label: 'Última',
-          data: dimensoesCBF.map(d => ultima[d.key as keyof Avaliacao] as number || 0),
-          backgroundColor: 'rgba(34, 197, 94, 0.2)',
-          borderColor: '#22c55e',
-          borderWidth: 2,
-          pointBackgroundColor: '#22c55e'
-        }
-      ]
-    }
-  }, [avaliacoes])
 
   // Modelo 3: Perfil do atleta (ofensivo vs defensivo)
   const perfilAtleta = useMemo(() => {
@@ -1380,74 +1266,6 @@ export default function DashboardAtletasPage() {
         angleLines: {
           color: 'rgba(148, 163, 184, 0.15)'
         }
-      }
-    },
-    plugins: {
-      legend: { display: false }
-    }
-  }
-
-  const lineOptions = {
-    responsive: true,
-    maintainAspectRatio: false,
-    scales: {
-      y: {
-        min: 0,
-        max: 5,
-        ticks: { stepSize: 1, color: '#94a3b8' },
-        grid: { display: false }
-      },
-      x: {
-        ticks: { color: '#e2e8f0' },
-        grid: { display: false }
-      }
-    },
-    plugins: {
-      legend: { display: false }
-    }
-  }
-
-  // Funções para selecionar/desmarcar grupos de dimensões
-  const toggleGrupo = (grupo: 'cbf' | 'ofe' | 'def' | 'todas') => {
-    if (grupo === 'todas') {
-      if (dimensoesVisiveis.length === todasDimensoes.length) {
-        setDimensoesVisiveis([])
-      } else {
-        setDimensoesVisiveis(todasDimensoes.map(d => d.key))
-      }
-      return
-    }
-
-    const dimensoesGrupo = grupo === 'cbf' ? dimensoesCBF : grupo === 'ofe' ? dimensoesOFE : dimensoesDEF
-    const keysGrupo = dimensoesGrupo.map(d => d.key)
-    const todasSelecionadas = keysGrupo.every(k => dimensoesVisiveis.includes(k))
-
-    if (todasSelecionadas) {
-      setDimensoesVisiveis(prev => prev.filter(k => !keysGrupo.includes(k)))
-    } else {
-      setDimensoesVisiveis(prev => [...new Set([...prev, ...keysGrupo])])
-    }
-  }
-
-  const toggleDimensao = (key: string) => {
-    setDimensoesVisiveis(prev =>
-      prev.includes(key) ? prev.filter(k => k !== key) : [...prev, key]
-    )
-  }
-
-  const barOptions = {
-    responsive: true,
-    maintainAspectRatio: false,
-    scales: {
-      y: {
-        min: 0,
-        max: 5,
-        ticks: { stepSize: 1, color: '#94a3b8' },
-        grid: { display: false }
-      },
-      x: {
-        ticks: { color: '#e2e8f0', font: { size: 10 } },
-        grid: { display: false }
       }
     },
     plugins: {

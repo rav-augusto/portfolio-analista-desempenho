@@ -79,7 +79,6 @@ type Clube = {
   nome: string
 }
 
-
 type BenchmarkValuesCBF = {
   forca: number
   velocidade: number
@@ -551,7 +550,6 @@ export default function DashboardAvaliacoesPage() {
     return atletasComAvaliacao.find(a => a.atleta?.id === atletaSelecionado)
   }, [atletasComAvaliacao, atletaSelecionado])
 
-
   // Categoria do atleta selecionado (baseada em data_nascimento ou campo categoria)
   const categoriaAtual = useMemo(() => {
     if (!atletaAtual?.atleta) return 'U17'
@@ -695,7 +693,6 @@ export default function DashboardAvaliacoesPage() {
 
   // Análise atual baseada na tab selecionada
   const analiseDetalhada = activeTab === 'geral' ? analiseDetalhadaGeral : activeTab === 'cbf' ? analiseDetalhadaCBF : activeTab === 'ofe' ? analiseDetalhadaOFE : analiseDetalhadaDEF
-  const dimensoesAtivas = activeTab === 'geral' ? dimensoesGeral : activeTab === 'cbf' ? dimensoesCBF : activeTab === 'ofe' ? dimensoesOFE : dimensoesDEF
 
   // Dados do radar comparativo (baseado na aba ativa)
   const radarData = useMemo(() => {

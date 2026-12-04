@@ -71,14 +71,6 @@ function CardDimensao({ dim }: { dim: DimensaoDescritor }) {
   )
 }
 
-const categorias = [
-  { id: 'sub7', label: 'Sub-7 / Sub-9', idade: '6-9 anos' },
-  { id: 'sub11', label: 'Sub-11', idade: '10-11 anos' },
-  { id: 'sub13', label: 'Sub-13', idade: '12-13 anos' },
-  { id: 'sub15', label: 'Sub-15', idade: '14-15 anos' },
-  { id: 'sub17', label: 'Sub-17', idade: '16-17 anos' },
-]
-
 const tabs = [
   { id: 'carreira', label: 'Carreira do Analista', icon: Users },
   { id: 'metodo', label: 'Método do Analista', icon: BookOpen },

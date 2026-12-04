@@ -479,17 +479,6 @@ export default function PortalDashboardPage() {
     }
   }, [avaliacoes])
 
-  // Detalhes das assistencias
-  const assistDetalhes = useMemo(() => {
-    const passe = avaliacoes.reduce((acc, a) => acc + (a.assist_passe || 0), 0)
-    const cruzamento = avaliacoes.reduce((acc, a) => acc + (a.assist_cruzamento || 0), 0)
-    const lancamento = avaliacoes.reduce((acc, a) => acc + (a.assist_lancamento || 0), 0)
-    const bolaParada = avaliacoes.reduce((acc, a) => acc + (a.assist_bola_parada || 0), 0)
-    const total = passe + cruzamento + lancamento + bolaParada
-
-    return { passe, cruzamento, lancamento, bolaParada, total }
-  }, [avaliacoes])
-
   // Dados do grafico de minutagem
   const minutagemChartData = useMemo(() => {
     if (minutosData.avaliacoes.length === 0) return null
