@@ -1639,6 +1639,16 @@ export default function DashboardAtletasPage() {
                       <span className="hidden sm:inline">Análise</span>
                     </button>
                     <button
+                      onClick={handleAnaliseIA}
+                      disabled={loadingIA}
+                      className="inline-flex items-center gap-2 px-3 md:px-4 py-2 rounded-xl font-medium text-sm transition-colors disabled:opacity-50"
+                      style={{ backgroundColor: '#334155', border: '1px solid #7c3aed', color: '#e2e8f0' }}
+                      title="Parecer escrito pela IA a partir destes dados (o botão Análise ao lado é por regras, sem custo)"
+                    >
+                      <Sparkles className="w-4 h-4 md:w-5 md:h-5 text-violet-400" />
+                      <span className="hidden sm:inline">{loadingIA ? 'Gerando...' : 'Análise IA'}</span>
+                    </button>
+                    <button
                       onClick={handleExportarDossie}
                       className="inline-flex items-center gap-2 px-3 md:px-4 py-2 rounded-xl font-medium text-sm transition-colors"
                       style={{ backgroundColor: '#334155', border: '1px solid #64748b', color: '#e2e8f0' }}
