@@ -126,6 +126,10 @@ export default function EditorAnaliseVideo() {
   const [selecionado, setSelecionado] = useState<string | null>(null)
   const [aba, setAba] = useState<'lance' | 'fechamento'>('lance')
   const [confirmarRedeteccao, setConfirmarRedeteccao] = useState(false)
+  // O .mepx escolhido, esperando confirmacao. Importar tambem apaga os
+  // lances atuais, e eu tinha deixado isso sem aviso — um clique levaria
+  // junto as marcacoes e as leituras ja' pagas da IA.
+  const [projetoPendente, setProjetoPendente] = useState<File | null>(null)
   // Nao existe limiar que sirva pros dois casos (ver NIVEIS em
   // cortes.ts): quem decide se prefere corte a mais ou a menos e' quem
   // vai assistir, entao a escolha fica na tela.
@@ -895,7 +899,9 @@ export default function EditorAnaliseVideo() {
                       onChange={e => {
                         const a = e.target.files?.[0]
                         e.target.value = ''
-                        if (a) void importarProjeto(a)
+                        if (!a) return
+                        if (lances.length) setProjetoPendente(a)
+                        else void importarProjeto(a)
                       }}
                     />
                     <Button variant="ghost" onClick={() => projetoRef.current?.click()} disabled={importando}>
@@ -1121,9 +1127,9 @@ export default function EditorAnaliseVideo() {
       )}
 
       <Modal
-        isOpen={confirmarRedeteccao}
-        onClose={() => setConfirmarRedeteccao(false)}
-        title="Detectar os lances de novo?"
+        isOpen={confirmarRedeteccao || !!projetoPendente}
+        onClose={() => { setConfirmarRedeteccao(false); setProjetoPendente(null) }}
+        title={projetoPendente ? 'Trocar os lances pelos do projeto?' : 'Detectar os lances de novo?'}
         size="sm"
       >
         <p className="text-sm text-muted">
@@ -1132,13 +1138,34 @@ export default function EditorAnaliseVideo() {
           {comRelato > 0 && <> e <strong>{comRelato} {comRelato === 1 ? 'anotação sua' : 'anotações suas'}</strong></>}
           . Não dá pra desfazer.
         </p>
+        {projetoPendente && (
+          <p className="text-sm text-muted mt-2">
+            Os lances do projeto são os cortes que <strong>você mesmo marcou no Movavi</strong>, então os
+            tempos mudam — o que hoje é o lance 22 vira outro número, e o trabalho feito nele não tem como
+            ser reaproveitado no lance novo.
+          </p>
+        )}
         <div className="flex justify-end gap-2 mt-4">
-          <Button variant="ghost" onClick={() => setConfirmarRedeteccao(false)}>Cancelar</Button>
+          <Button
+            variant="ghost"
+            onClick={() => { setConfirmarRedeteccao(false); setProjetoPendente(null) }}
+          >
+            Cancelar
+          </Button>
           <Button
             variant="danger"
-            onClick={() => { setConfirmarRedeteccao(false); void detectar() }}
+            onClick={() => {
+              if (projetoPendente) {
+                const a = projetoPendente
+                setProjetoPendente(null)
+                void importarProjeto(a)
+              } else {
+                setConfirmarRedeteccao(false)
+                void detectar()
+              }
+            }}
           >
-            Apagar e detectar
+            {projetoPendente ? 'Apagar e importar' : 'Apagar e detectar'}
           </Button>
         </div>
       </Modal>
