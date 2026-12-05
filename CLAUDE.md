@@ -123,13 +123,13 @@ le com IA > desenha a decisao > baixa a devolutiva.
 - `src/lib/video/cortes.ts` — `detectarCortes`, `segmentar`, `extrairQuadro(ComMarca|Recorte)`,
   `amostrarLance()` (amostra ~10 quadros do lance INTEIRO, nao so' onde foi clicado) e
   `montarCartaoDaDecisao()` (a imagem que vai pro atleta/pai; usa canvas nativo).
--  — le os cortes direto do PROJETO do Movavi (.mepx, um ZIP com
+- `src/lib/video/movavi.ts` — le os cortes direto do PROJETO do Movavi (.mepx, um ZIP com
   config.xml). E' o caminho padrao pra criar os lances: no jogo do Danubio deu os 16 exatos
   somando a duracao do MP4 no centesimo, enquanto a deteccao por diferenca de quadro deu 31
   numa config e 2 noutra. Cada lance vem DUAS vezes (trilha de video e audio) — deduplicar
   por timestamp+duration. Traz tambem o minuto no JOGO ORIGINAL (sourcePosition), gravado em
-   (migration 028). Pedir o .mepx sempre que a deteccao falhar.
--  — DETECTOR (YOLOv10n via onnxruntime-web, no navegador,
+  `lances_video.tempo_jogo_s` (migration 028). Pedir o .mepx sempre que a deteccao falhar.
+- `src/lib/video/jogadores.ts` — DETECTOR (YOLOv10n via onnxruntime-web, no navegador,
   modelo de 9MB do HuggingFace cacheado, zero de API). Acha TODOS os jogadores do quadro;
   o analista clica num e vira marcacao. Ladrilha o quadro em 2x2 com sobra porque encolher
   720p pra 640 deixa o atleta com 15px. Saida do modelo e' [1,300,6] (x1,y1,x2,y2,score,
