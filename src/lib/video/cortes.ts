@@ -29,8 +29,21 @@ export type ProgressoCortes = {
   total: number
 }
 
-const LARGURA_AMOSTRA = 64
-const ALTURA_AMOSTRA = 36
+/**
+ * Resolucao em que os quadros sao comparados.
+ *
+ * Era 64x36, e isso era o bug: num export de 1080p o jogador tem ~60
+ * linhas de pixel, que a 36 de altura viram DOIS. A unica coisa que
+ * muda num corte seco entre dois lances do mesmo campo, da mesma
+ * camera, e' a posicao dos jogadores — e era exatamente isso que a
+ * reducao jogava fora. O corte real do primeiro video pontuava 0,018,
+ * abaixo de panoramica, e nao por acaso.
+ *
+ * A 192x108 o jogador tem ~6 pixels e o corte volta a existir no sinal.
+ * Custa nada: o gargalo da varredura sao os seeks, nao a aritmetica.
+ */
+const LARGURA_AMOSTRA = 192
+const ALTURA_AMOSTRA = 108
 
 /** Espera o seek terminar. O evento 'seeked' e' a unica garantia de que
  *  o quadro em currentTime ja' esta' decodificado e pode ir pro canvas. */
@@ -176,30 +189,45 @@ const mediana = (v: number[]): number => {
  * tripe tem mediana baixa e um corte pequeno ja' se destaca.
  */
 /**
- * Quanto k x MAD e piso cada nivel usa.
+ * Corte e' pico LOCAL, nao numero absoluto.
  *
- * Nao existe limiar unico que acerte: medido no video do Danubio (2:09,
- * 20 e poucos lances), o corte real de 1:09,7 pontua 0,018 — ABAIXO de
- * falsos positivos como o replay de 0:34 (0,030). Qualquer limiar que
- * pegue aquele corte traz lixo junto. Por isso a escolha e' do analista:
- * 'alta' erra pra mais e ele junta o que sobrou; 'baixa' erra pra menos
- * e ele corta o que faltou.
+ * O limiar global de antes (mediana + k x MAD de todo o video) tem um
+ * defeito que so' aparece em arquivo bom: num video limpo a mediana e o
+ * MAD desabam, o piso absoluto passa a mandar sozinho, e um corte entre
+ * dois lances do MESMO campo — que nunca gera diferenca grande — fica
+ * embaixo dele. Foi assim que um export de 1080p inteiro virou 2 lances.
+ *
+ * Agora cada amostra e' comparada com a vizinhanca dela (uns 3s de cada
+ * lado). Um corte se destaca do que estava acontecendo ALI, e isso vale
+ * tanto no trecho parado quanto no meio de uma panoramica — onde o
+ * limiar global marcava a panoramica inteira.
+ *
+ * A escolha continua do analista: 'alta' erra pra mais e ele junta o que
+ * sobrou; 'baixa' erra pra menos e ele corta o que faltou.
  */
 export type Sensibilidade = 'baixa' | 'media' | 'alta'
 
-const NIVEIS: Record<Sensibilidade, { k: number; piso: number }> = {
-  baixa: { k: 9, piso: 0.040 },
-  media: { k: 7, piso: 0.022 },
-  alta:  { k: 5, piso: 0.014 },
+const NIVEIS: Record<Sensibilidade, { razao: number; piso: number }> = {
+  baixa: { razao: 4.5, piso: 0.020 },
+  media: { razao: 3.0, piso: 0.012 },
+  alta:  { razao: 2.0, piso: 0.006 },
 }
 
-function limiarAdaptativo(scores: number[], sens: Sensibilidade): number {
-  const { k, piso } = NIVEIS[sens]
-  const med = mediana(scores)
-  const mad = mediana(scores.map(s => Math.abs(s - med)))
-  // Piso absoluto: sem ele, um video sem corte nenhum (mediana ~0, MAD ~0)
-  // transformaria qualquer ruido de compressao em corte.
-  return Math.max(piso, med + k * mad)
+/** Quantas amostras de cada lado formam a vizinhanca (~3s a 0,25s). */
+const JANELA = 12
+
+export type Amostra = { t: number; score: number; razao: number }
+
+/** Quantas vezes cada amostra esta' acima do normal da vizinhanca dela. */
+function razoesLocais(scores: { t: number; score: number }[]): Amostra[] {
+  return scores.map((s, i) => {
+    const a = Math.max(0, i - JANELA)
+    const b = Math.min(scores.length, i + JANELA + 1)
+    const viz: number[] = []
+    for (let j = a; j < b; j++) if (j !== i) viz.push(scores[j].score)
+    const med = mediana(viz)
+    return { t: s.t, score: s.score, razao: s.score / Math.max(med, 1e-6) }
+  })
 }
 
 /**
@@ -215,6 +243,8 @@ export async function detectarCortes(
     passo?: number
     refinar?: boolean
     sensibilidade?: Sensibilidade
+    /** As 25 amostras mais destacadas, pra tela poder mostrar os numeros. */
+    aoMedir?: (amostras: Amostra[]) => void
     onProgresso?: (p: ProgressoCortes) => void
     sinal?: AbortSignal
   } = {}
@@ -241,15 +271,21 @@ export async function detectarCortes(
 
   if (scores.length < 4) return []
 
-  const limiar = limiarAdaptativo(scores.map(s => s.score), sens)
-  const acima = scores.filter(s => s.score >= limiar).sort((a, b) => b.score - a.score)
+  const { razao, piso } = NIVEIS[sens]
+  const amostras = razoesLocais(scores)
+  // Pros numeros irem pra tela: sem eles, calibrar virava chute — e ja'
+  // chutei limiar duas vezes aqui.
+  opts.aoMedir?.([...amostras].sort((a, b) => b.razao - a.razao).slice(0, 25))
+  const acima = amostras
+    .filter(s => s.score >= piso && s.razao >= razao)
+    .sort((a, b) => b.razao - a.razao)
 
   // Agrupa deteccoes vizinhas. Depois de um corte a camera ainda assenta
   // por alguns quadros e gera uma cauda de diferencas altas; sem agrupar,
   // um corte vira quatro e aparecem "lances" de 0,3s que nao existem.
   const cortes: Corte[] = []
   for (const c of acima) {
-    if (!cortes.some(x => Math.abs(x.t - c.t) < 1.2)) cortes.push({ t: c.t, score: c.score })
+    if (!cortes.some(x => Math.abs(x.t - c.t) < 1.2)) cortes.push({ t: c.t, score: c.razao })
   }
   cortes.sort((a, b) => a.t - b.t)
 

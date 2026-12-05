@@ -12,6 +12,15 @@ import {
   type ProgressoCortes, type Sensibilidade,
   MAX_RECORTES,
 } from '@/lib/video/cortes'
+import { lerProjetoMovavi, minutoDoJogo } from '@/lib/video/movavi'
+
+/**
+ * As colunas de um lance. Era a mesma lista gigante copiada em tres
+ * selects; bastava uma coluna nova entrar em dois deles pra o lance
+ * voltar do banco sem um campo, sem erro nenhum.
+ */
+const COLUNAS_LANCE =
+  'id, ordem, inicio_s, fim_s, tempo_jogo_s, tipo, resultado, marcacoes, rastro, leitura_ia, alternativa_ia, correcao_ia, leitura_analista, notas_sugeridas, sem_base, decisao, desenho, notas_analista'
 import {
   MODELOS, calcularCusto,
   type LeituraLance, type TipoLance, type ChaveModelo, type UsoLeitura,
@@ -34,6 +43,7 @@ import {
 import {
   FileVideo, Scissors, Sparkles, Crosshair, Save, AlertTriangle, Trash2, ChevronLeft, Download, PencilRuler,
   Merge, X, Play, Route, Eraser,
+  FileDown,
 } from 'lucide-react'
 
 type Marcacao = {
@@ -49,6 +59,8 @@ type Lance = {
   ordem: number
   inicio_s: number
   fim_s: number
+  /** Minuto do lance na PARTIDA original. So' existe se veio do .mepx. */
+  tempo_jogo_s: number | null
   tipo: TipoLance | 'indefinido'
   resultado: 'positivo' | 'neutro' | 'negativo' | null
   marcacoes: Marcacao[]
@@ -97,6 +109,7 @@ export default function EditorAnaliseVideo() {
 
   const videoRef = useRef<HTMLVideoElement>(null)
   const abortRef = useRef<AbortController | null>(null)
+  const projetoRef = useRef<HTMLInputElement>(null)
 
   const [analise, setAnalise] = useState<Analise | null>(null)
   const [lances, setLances] = useState<Lance[]>([])
@@ -107,6 +120,7 @@ export default function EditorAnaliseVideo() {
   const [dims, setDims] = useState<{ w: number; h: number } | null>(null)
 
   const [detectando, setDetectando] = useState(false)
+  const [importando, setImportando] = useState(false)
   const [progresso, setProgresso] = useState<ProgressoCortes | null>(null)
 
   const [selecionado, setSelecionado] = useState<string | null>(null)
@@ -189,7 +203,7 @@ export default function EditorAnaliseVideo() {
         .single(),
       supabase
         .from('lances_video')
-        .select('id, ordem, inicio_s, fim_s, tipo, resultado, marcacoes, rastro, leitura_ia, alternativa_ia, correcao_ia, leitura_analista, notas_sugeridas, sem_base, decisao, desenho, notas_analista')
+        .select(COLUNAS_LANCE)
         .eq('analise_id', id)
         .order('ordem'),
     ])
@@ -258,7 +272,7 @@ export default function EditorAnaliseVideo() {
           inicio_s: Number(s.inicio.toFixed(2)),
           fim_s: Number(s.fim.toFixed(2)),
         })))
-        .select('id, ordem, inicio_s, fim_s, tipo, resultado, marcacoes, rastro, leitura_ia, alternativa_ia, correcao_ia, leitura_analista, notas_sugeridas, sem_base, decisao, desenho, notas_analista')
+        .select(COLUNAS_LANCE)
       if (error) throw new Error(error.message)
       setLances((data ?? []) as unknown as Lance[])
       setSelecionado(null)
@@ -271,6 +285,57 @@ export default function EditorAnaliseVideo() {
       setProgresso(null)
       abortRef.current = null
       if (!eraPausado) void v.play()
+    }
+  }
+
+  /**
+   * Os cortes vindos do projeto do Movavi, em vez de adivinhados.
+   *
+   * A deteccao por diferenca de quadro existe pra reconstruir uma
+   * informacao que o analista JA TEM: ele marcou cada lance no Movavi
+   * antes de exportar. No mesmo arquivo, a deteccao devolveu 31 lances
+   * numa configuracao e 2 noutra; o projeto devolve os 16 exatos, sem
+   * buraco e somando a duracao do MP4 no centesimo.
+   */
+  const importarProjeto = async (arquivo: File) => {
+    setErro(null)
+    setImportando(true)
+    try {
+      const p = await lerProjetoMovavi(arquivo)
+
+      const v = videoRef.current
+      if (v?.duration && Math.abs(v.duration - p.duracaoExportS) > 2) {
+        throw new Error(
+          `Este projeto soma ${p.duracaoExportS.toFixed(1)}s e o vídeo carregado tem ${v.duration.toFixed(1)}s. ` +
+          'Parece ser o projeto de outro jogo — os lances cairiam nos tempos errados.',
+        )
+      }
+
+      await supabase.from('lances_video').delete().eq('analise_id', id)
+      const linhas = p.lances.map((l, i) => ({
+        analise_id: id,
+        ordem: i + 1,
+        inicio_s: Number(l.inicio.toFixed(2)),
+        fim_s: Number(l.fim.toFixed(2)),
+        tempo_jogo_s: l.tempoJogo === null ? null : Number(l.tempoJogo.toFixed(2)),
+      }))
+      let r = await supabase.from('lances_video').insert(linhas).select(COLUNAS_LANCE)
+      if (r.error && /tempo_jogo_s/.test(r.error.message)) {
+        // Migration 028 ainda nao rodou: importa sem o minuto do jogo em
+        // vez de falhar. Perder essa coluna e' bem menos grave do que
+        // perder os 16 cortes certos.
+        r = await supabase
+          .from('lances_video')
+          .insert(linhas.map(({ tempo_jogo_s: _ignorado, ...resto }) => resto))
+          .select(COLUNAS_LANCE)
+      }
+      if (r.error) throw new Error(r.error.message)
+      setLances((r.data ?? []) as unknown as Lance[])
+      setSelecionado(null)
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : 'Falha ao ler o projeto do Movavi.')
+    } finally {
+      setImportando(false)
     }
   }
 
@@ -820,6 +885,25 @@ export default function EditorAnaliseVideo() {
                   <Scissors className="w-4 h-4" />
                   {lances.length ? 'Detectar lances de novo' : 'Detectar lances'}
                 </Button>
+                {podeEditar && !detectando && (
+                  <>
+                    <input
+                      ref={projetoRef}
+                      type="file"
+                      accept=".mepx"
+                      className="hidden"
+                      onChange={e => {
+                        const a = e.target.files?.[0]
+                        e.target.value = ''
+                        if (a) void importarProjeto(a)
+                      }}
+                    />
+                    <Button variant="ghost" onClick={() => projetoRef.current?.click()} disabled={importando}>
+                      <FileDown className="w-4 h-4" />
+                      {importando ? 'Lendo o projeto…' : 'Importar os cortes do Movavi'}
+                    </Button>
+                  </>
+                )}
                 {!detectando && podeEditar && (
                   <div className="w-auto shrink-0">
                   <Select
@@ -846,6 +930,7 @@ export default function EditorAnaliseVideo() {
                   <Button variant="ghost" onClick={() => tocarLance(lance)}>
                     <Play className="w-4 h-4" />
                     Ver o lance {lance.ordem} ({mmss(lance.inicio_s)} → {mmss(lance.fim_s)})
+                    {lance.tempo_jogo_s != null && <> · {minutoDoJogo(lance.tempo_jogo_s)} do jogo</>}
                   </Button>
                 )}
                 {lance && (
