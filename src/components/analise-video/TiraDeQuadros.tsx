@@ -6,8 +6,7 @@ import { Textarea } from '@/components/app'
 import { Film, Check, Crosshair } from 'lucide-react'
 import { temposDoLance, extrairQuadro } from '@/lib/video/cortes'
 import { Ditado } from './Ditado'
-import { DetectorJogadores } from './DetectorJogadores'
-import { SeguirAtleta } from './SeguirAtleta'
+import { MarcarAtleta } from './MarcarAtleta'
 import type { Marcacao } from './QuadroMarcavel'
 
 /** Tolerância para dizer que uma marcação pertence a um quadro. */
@@ -88,23 +87,6 @@ export function TiraDeQuadros({
     onMarcacoes(marcacoes.map((m, j) => (j === k ? { ...m, nota: texto } : m)), true)
   }
 
-  /**
-   * O detector achou os jogadores e o analista clicou num: vira
-   * marcacao deste quadro. Se ja' havia uma, substitui a posicao e
-   * preserva a frase — corrigir onde ele esta' nao pode apagar o que
-   * ele fez.
-   */
-  const marcarAqui = (p: { x: number; y: number }) => {
-    if (sel === null || !podeEditar) return
-    const t = quadros[sel].t
-    const k = marcaDe(t)
-    const nova: Marcacao = { t, x: p.x, y: p.y, nota: k >= 0 ? marcacoes[k].nota : undefined }
-    const lista = k >= 0
-      ? marcacoes.map((m, j) => (j === k ? nova : m))
-      : [...marcacoes, nova].sort((a, b) => a.t - b.t)
-    onMarcacoes(lista, true)
-  }
-
   const anotados = quadros.filter(q => marcacoes[marcaDe(q.t)]?.nota?.trim()).length
 
   if (!quadros.length) {
@@ -146,11 +128,12 @@ export function TiraDeQuadros({
         </span>
       </div>
 
-      <SeguirAtleta
+      <MarcarAtleta
         videoRef={videoRef}
         tempos={quadros.map(q => q.t)}
         marcacoes={marcacoes}
         onMarcacoes={onMarcacoes}
+        onIr={irPro}
         podeEditar={podeEditar}
       />
 
@@ -195,13 +178,6 @@ export function TiraDeQuadros({
             Quadro <strong className="text-soft">{(sel ?? 0) + 1}</strong> · {seg(atual.t - inicio)} do lance —
             o vídeo acima está parado nele.
           </p>
-
-          <DetectorJogadores
-            videoRef={videoRef}
-            t={atual.t}
-            onEscolher={marcarAqui}
-            podeEditar={podeEditar}
-          />
 
           {marcaAtual ? (
             <>

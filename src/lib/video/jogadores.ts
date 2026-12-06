@@ -404,6 +404,19 @@ function custoEntre(
 const CUSTO_MAXIMO = 2.2
 /** Melhor vs. segundo melhor. Empate tecnico = devolve o quadro pro analista. */
 const MARGEM = 1.3
+/**
+ * Distancia de cor acima da qual o candidato e' descartado, ponto.
+ *
+ * Soma das diferencas de R, G e B do tronco, 0 a 765. Camisa laranja
+ * contra branca passa de 150 com folga; o mesmo menino em dois quadros
+ * fica bem abaixo. Serve pra que a previsao de movimento nao empurre a
+ * marca pra cima de um adversario que por acaso estava no lugar certo.
+ *
+ * Comparado sempre com a ANCORA, nunca com o quadro anterior: encadear
+ * a referencia deixa a cor derivar de um atleta pro outro sem nenhum
+ * passo parecer errado.
+ */
+const COR_MAXIMA = 110
 
 /**
  * Segue o atleta pelos quadros a partir de UM quadro em que ele foi
@@ -417,6 +430,14 @@ export function seguirPorQuadros(
   const saida: EloQuadro[] = porQuadro.map(() => null)
   saida[ancoraIdx] = { caixa: ancora, custo: 0 }
 
+  const corDe = (c: CaixaJogador) => c.cor
+  const longeDaAncora = (c: CaixaJogador) => {
+    const a = corDe(ancora)
+    const b = corDe(c)
+    if (!a || !b) return false
+    return Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]) > COR_MAXIMA
+  }
+
   const andar = (de: number, passo: number) => {
     let ref = ancora
     let desde = 0
@@ -426,7 +447,7 @@ export function seguirPorQuadros(
     let vy = 0
     for (let i = de; i >= 0 && i < porQuadro.length; i += passo) {
       desde++
-      const cands = porQuadro[i]
+      const cands = porQuadro[i].filter(c => !longeDaAncora(c))
       if (!cands.length) continue
       const ca = centro(ref)
       const previsto = { x: ca.x + vx * desde, y: ca.y + vy * desde }

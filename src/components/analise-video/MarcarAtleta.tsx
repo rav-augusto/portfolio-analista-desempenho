@@ -1,0 +1,342 @@
+'use client'
+
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
+import { cn } from '@/lib/utils/cn'
+import { Users, Loader2, AlertTriangle, Check, Wand2 } from 'lucide-react'
+import { irPara } from '@/lib/video/cortes'
+import {
+  carregarDetector, medirCores, seguirPorQuadros, pontoDaCaixa, caixaNoPonto,
+  type CaixaJogador,
+} from '@/lib/video/jogadores'
+import type { Marcacao } from './QuadroMarcavel'
+
+const PERTO = 0.15
+/** Lado do recorte de conferencia, em alturas de jogador. */
+const ZOOM = 2.4
+const LADO = 150
+
+type QuadroDetectado = { t: number; url: string; caixas: CaixaJogador[] }
+
+/**
+ * O detector acha os jogadores nos dez quadros de uma vez; o analista
+ * aponta qual e' o dele em cada um.
+ *
+ * Esta e' a ideia dele, e e' melhor que a minha. Eu vinha tentando
+ * fazer a maquina adivinhar qual caixa e' o mesmo menino entre quadros
+ * separados por quase um segundo, com onze camisas iguais. Isso nao
+ * fecha nem com video bom: sempre existe um candidato plausivel errado,
+ * e errar aqui e' pior que nao marcar — poe a acao na ficha de outro
+ * atleta sem ninguem perceber.
+ *
+ * O olho dele resolve isso em um segundo por quadro. O que faltava era
+ * a ferramenta nao atrapalhar: antes era abrir o quadro, rodar o
+ * detector, clicar, voltar, abrir o proximo. Agora a deteccao roda UMA
+ * vez nos dez e fica na memoria — clicar e passar pro proximo e'
+ * instantaneo, e a tira de recortes mostra os dez closes lado a lado
+ * pra ele ver, numa olhada, se ficou certo.
+ *
+ * A associacao automatica continua existindo, mas como ATALHO que ele
+ * aceita ou ignora, nao como caminho principal.
+ */
+export function MarcarAtleta({
+  videoRef, tempos, marcacoes, onMarcacoes, onIr, podeEditar,
+}: {
+  videoRef: RefObject<HTMLVideoElement | null>
+  tempos: number[]
+  marcacoes: Marcacao[]
+  onMarcacoes: (m: Marcacao[], firme?: boolean) => void
+  onIr: (indice: number) => void
+  podeEditar: boolean
+}) {
+  const [etapa, setEtapa] = useState<string | null>(null)
+  const [erro, setErro] = useState<string | null>(null)
+  const [quadros, setQuadros] = useState<QuadroDetectado[] | null>(null)
+  const [medida, setMedida] = useState<{ media: number; px: number } | null>(null)
+  const [idx, setIdx] = useState(0)
+  const [recortes, setRecortes] = useState<(string | null)[]>([])
+  const imagens = useRef<Map<string, HTMLImageElement>>(new Map())
+
+  const marcaDe = useCallback(
+    (t: number) => marcacoes.findIndex(m => Math.abs(m.t - t) <= PERTO),
+    [marcacoes],
+  )
+
+  // O video acompanha o quadro aberto aqui: a frase que ele dita embaixo
+  // pertence ao quadro selecionado la', e as duas coisas tem que ser a
+  // mesma ou a anotacao cai no instante errado.
+  useEffect(() => { if (quadros) onIr(idx) }, [idx, quadros, onIr])
+
+  const rodar = async () => {
+    const v = videoRef.current
+    if (!v) return
+    setErro(null)
+    try {
+      setEtapa('Carregando o detector…')
+      const det = await carregarDetector(setEtapa)
+      v.pause()
+
+      const qs: QuadroDetectado[] = []
+      const alturas: number[] = []
+      let soma = 0
+      for (let i = 0; i < tempos.length; i++) {
+        setEtapa(`Procurando jogadores… quadro ${i + 1}/${tempos.length}`)
+        await irPara(v, tempos[i])
+        const w = v.videoWidth
+        const h = v.videoHeight
+        const tela = document.createElement('canvas')
+        tela.width = w
+        tela.height = h
+        const ctx = tela.getContext('2d')
+        if (!ctx) throw new Error('Canvas 2D indisponível neste navegador.')
+        ctx.drawImage(v, 0, 0, w, h)
+        const r = await det.detectar(tela, w, h, { ladrilhos: 2 })
+        soma += r.medida.jogadores
+        if (r.medida.alturaMedianaPx) alturas.push(r.medida.alturaMedianaPx)
+        // JPEG e nao canvas: dez canvas de 1080p sao 80MB de memoria.
+        qs.push({ t: tempos[i], url: tela.toDataURL('image/jpeg', 0.75), caixas: medirCores(tela, r.caixas) })
+      }
+      alturas.sort((a, b) => a - b)
+      setMedida({
+        media: Math.round(soma / tempos.length),
+        px: Math.round(alturas[Math.floor(alturas.length / 2)] ?? 0),
+      })
+      setQuadros(qs)
+      const primeiroSem = tempos.findIndex(t => marcaDe(t) < 0)
+      setIdx(primeiroSem < 0 ? 0 : primeiroSem)
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : 'Falha ao rodar o detector.')
+    } finally {
+      setEtapa(null)
+    }
+  }
+
+  /** Grava a marca deste quadro e pula pro proximo que ainda nao tem. */
+  const marcar = (x: number, y: number) => {
+    if (!quadros || !podeEditar) return
+    const t = tempos[idx]
+    const c = caixaNoPonto(quadros[idx].caixas, x, y)
+    // Sem caixa sob o dedo vale o ponto clicado: o detector perde
+    // jogador, e encaixar no vizinho marcaria o menino errado.
+    const p = c ? pontoDaCaixa(c) : { x, y }
+    const k = marcaDe(t)
+    const nova = k >= 0
+      ? marcacoes.map((m, j) => (j === k ? { ...m, x: p.x, y: p.y } : m))
+      : [...marcacoes, { t, x: p.x, y: p.y }].sort((a, b) => a.t - b.t)
+    onMarcacoes(nova, true)
+
+    const prox = tempos.findIndex((tt, i) => i > idx && marcaDe(tt) < 0)
+    if (prox >= 0) setIdx(prox)
+    else if (idx + 1 < tempos.length) setIdx(idx + 1)
+  }
+
+  /** Atalho: tenta completar os que faltam a partir das marcas que ja' existem. */
+  const completar = () => {
+    if (!quadros) return
+    const iAnc = tempos.findIndex(t => marcaDe(t) >= 0)
+    if (iAnc < 0) { setErro('Marque o atleta em um quadro antes de pedir pro programa completar.'); return }
+    const m = marcacoes[marcaDe(tempos[iAnc])]
+    const ancora = caixaNoPonto(quadros[iAnc].caixas, m.x, m.y)
+    if (!ancora) {
+      setErro('A marca desse quadro não caiu em cima de nenhum jogador detectado — não dá pra seguir a partir dela.')
+      return
+    }
+    setErro(null)
+    const elos = seguirPorQuadros(quadros.map(q => q.caixas), iAnc, ancora)
+    const nova = [...marcacoes]
+    elos.forEach((elo, i) => {
+      if (!elo) return
+      const t = tempos[i]
+      if (marcaDe(t) >= 0) return // o clique dele manda; o palpite so' preenche vazio
+      nova.push({ t, ...pontoDaCaixa(elo.caixa) })
+    })
+    nova.sort((a, b) => a.t - b.t)
+    onMarcacoes(nova, true)
+  }
+
+  // Os closes de conferencia, refeitos quando uma marca muda — sem
+  // rodar o detector de novo, porque tudo ja' esta' calculado.
+  useEffect(() => {
+    let vivo = true
+    if (!quadros) { setRecortes([]); return }
+    const montar = async () => {
+      const saida: (string | null)[] = []
+      for (const q of quadros) {
+        const k = marcaDe(q.t)
+        if (k < 0) { saida.push(null); continue }
+        const m = marcacoes[k]
+        let img = imagens.current.get(q.url)
+        if (!img) {
+          img = new Image()
+          img.src = q.url
+          await img.decode().catch(() => {})
+          imagens.current.set(q.url, img)
+        }
+        const caixa = q.caixas.find(
+          c => m.x >= c.x && m.x <= c.x + c.w && m.y >= c.y - c.h * 0.3 && m.y <= c.y + c.h * 1.2,
+        )
+        const alturaFrac = caixa?.h ?? 0.1
+        const lado = Math.max(40, alturaFrac * ZOOM * img.naturalHeight)
+        const c = document.createElement('canvas')
+        c.width = LADO
+        c.height = LADO
+        const x = c.getContext('2d')
+        if (!x) { saida.push(null); continue }
+        x.fillStyle = '#000'
+        x.fillRect(0, 0, LADO, LADO)
+        x.imageSmoothingQuality = 'high'
+        x.drawImage(
+          img,
+          m.x * img.naturalWidth - lado / 2,
+          (m.y - alturaFrac * 0.45) * img.naturalHeight - lado / 2,
+          lado, lado, 0, 0, LADO, LADO,
+        )
+        // Anel no ponto da marca: num close com dois jogadores, sem ele
+        // nao da' pra saber qual deles foi marcado.
+        x.strokeStyle = '#f59e0b'
+        x.lineWidth = 2
+        x.beginPath()
+        // O recorte e' centrado um pouco acima da marca (pra pegar o
+        // corpo, nao so' os pes), entao o anel desce dessa mesma
+        // diferenca, convertida pra escala do recorte.
+        const descida = (alturaFrac * 0.45 * img.naturalHeight) * (LADO / lado)
+        x.arc(LADO / 2, LADO / 2 + descida, 13, 0, Math.PI * 2)
+        x.stroke()
+        saida.push(c.toDataURL('image/jpeg', 0.8))
+      }
+      if (vivo) setRecortes(saida)
+    }
+    void montar()
+    return () => { vivo = false }
+  }, [quadros, marcacoes, marcaDe])
+
+  const feitos = tempos.filter(t => marcaDe(t) >= 0).length
+  const atual = quadros?.[idx]
+  const marcaAtual = atual ? marcacoes[marcaDe(atual.t)] : undefined
+
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={rodar}
+          disabled={!podeEditar || !!etapa}
+          className="inline-flex items-center gap-1.5 px-3 h-9 rounded-lg text-sm font-medium bg-brand text-app disabled:opacity-40"
+        >
+          {etapa ? <Loader2 className="w-4 h-4 animate-spin" /> : <Users className="w-4 h-4" />}
+          {etapa ?? (quadros ? 'Detectar de novo' : `Achar os jogadores nos ${tempos.length} quadros`)}
+        </button>
+        {quadros && !etapa && podeEditar && (
+          <button
+            type="button"
+            onClick={completar}
+            className="inline-flex items-center gap-1.5 px-3 h-9 rounded-lg text-sm border border-line bg-app text-soft hover:border-line-strong"
+            title="Tenta preencher os quadros vazios seguindo a sua marca. Não mexe no que você já marcou."
+          >
+            <Wand2 className="w-4 h-4" /> Tentar completar o resto
+          </button>
+        )}
+        {quadros && !etapa && (
+          <span className="text-xs text-faint tabular-nums">
+            {feitos}/{tempos.length} marcados
+            {medida && <> · ~{medida.media} jogadores por quadro, {medida.px} px de altura</>}
+          </span>
+        )}
+      </div>
+
+      {erro && (
+        <p className="text-xs text-red-500 flex items-start gap-1.5">
+          <AlertTriangle className="w-3.5 h-3.5 mt-px shrink-0" />
+          {erro}
+        </p>
+      )}
+
+      {!quadros && !etapa && (
+        <p className="text-xs text-faint">
+          Roda o detector uma vez nos {tempos.length} quadros e guarda o resultado. Depois você clica no atleta
+          em cada um — sem esperar nada entre um clique e o outro.
+        </p>
+      )}
+
+      {atual && (
+        <>
+          <div
+            onClick={e => {
+              const r = e.currentTarget.getBoundingClientRect()
+              marcar((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height)
+            }}
+            className={cn(
+              'relative rounded-lg overflow-hidden border border-line',
+              podeEditar ? 'cursor-crosshair' : '',
+            )}
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={atual.url} alt={`Quadro ${idx + 1} com os jogadores detectados`} className="w-full block" />
+            <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 w-full h-full pointer-events-none">
+              {atual.caixas.map((c, i) => (
+                <rect
+                  key={i}
+                  x={c.x * 100} y={c.y * 100} width={c.w * 100} height={c.h * 100}
+                  fill="none" stroke="#22d3ee" strokeWidth={1.1}
+                  vectorEffect="non-scaling-stroke" opacity={0.5 + c.conf * 0.5}
+                />
+              ))}
+              {marcaAtual && (
+                <>
+                  <circle cx={marcaAtual.x * 100} cy={marcaAtual.y * 100} r={1.6}
+                    fill="none" stroke="#f59e0b" strokeWidth={2.5} vectorEffect="non-scaling-stroke" />
+                  <circle cx={marcaAtual.x * 100} cy={marcaAtual.y * 100} r={0.25} fill="#f59e0b" />
+                </>
+              )}
+            </svg>
+          </div>
+          <p className="text-xs text-faint">
+            Quadro <strong className="text-soft">{idx + 1} de {tempos.length}</strong> · clique no atleta.
+            A marca encaixa nos pés dele e já pula pro próximo quadro sem marca.
+          </p>
+        </>
+      )}
+
+      {quadros && (
+        <>
+          <div className="flex gap-1.5 overflow-x-auto pb-1">
+            {quadros.map((q, i) => (
+              <button
+                key={i}
+                type="button"
+                onClick={() => setIdx(i)}
+                title={`Quadro ${i + 1}`}
+                className={cn(
+                  'relative shrink-0 rounded-md overflow-hidden border-2',
+                  i === idx ? 'border-brand' : recortes[i] ? 'border-green-600/60' : 'border-caution/60',
+                )}
+                style={{ width: 88 }}
+              >
+                {recortes[i] ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={recortes[i]!} alt={`Atleta no quadro ${i + 1}`} className="w-full block" />
+                ) : (
+                  <div className="w-full grid place-items-center text-[10px] text-caution" style={{ height: 88 }}>
+                    sem marca
+                  </div>
+                )}
+                <span className="absolute top-0.5 left-0.5 px-1 rounded bg-black/70 text-[10px] text-white tabular-nums">
+                  {i + 1}
+                </span>
+                {recortes[i] && (
+                  <span className="absolute bottom-0.5 right-0.5 w-3.5 h-3.5 grid place-items-center rounded-full bg-green-600">
+                    <Check className="w-2.5 h-2.5 text-white" />
+                  </span>
+                )}
+              </button>
+            ))}
+          </div>
+          <p className="text-xs text-faint">
+            Cada quadradinho é um close de onde ficou a marca, com o anel no ponto exato.
+            <strong className="text-soft"> Confira se é ele nos {tempos.length}</strong> — onde não for, clique
+            no quadradinho e marque de novo. Não roda detector nenhum: já está tudo calculado.
+          </p>
+        </>
+      )}
+    </div>
+  )
+}
