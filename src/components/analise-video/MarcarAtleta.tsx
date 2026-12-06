@@ -51,7 +51,9 @@ export function MarcarAtleta({
   const [etapa, setEtapa] = useState<string | null>(null)
   const [erro, setErro] = useState<string | null>(null)
   const [quadros, setQuadros] = useState<QuadroDetectado[] | null>(null)
-  const [medida, setMedida] = useState<{ media: number; px: number } | null>(null)
+  const [medida, setMedida] = useState<{ media: number; px: number; ladrilhos: number } | null>(null)
+  // 0 = automatico pela resolucao do video.
+  const [nivel, setNivel] = useState(0)
   const [idx, setIdx] = useState(0)
   const [recortes, setRecortes] = useState<(string | null)[]>([])
   const imagens = useRef<Map<string, HTMLImageElement>>(new Map())
@@ -75,6 +77,14 @@ export function MarcarAtleta({
       const det = await carregarDetector(setEtapa)
       v.pause()
 
+      // Quantos pedacos: ESTA e' a alavanca que decide se filmar melhor
+      // vale alguma coisa. O modelo so' enxerga 640x640, entao cada
+      // pedaco e' reduzido pra caber. Com 2x2 num 1080p o pedaco tem
+      // ~1130px de largura e encolhe 0,57x: o atleta de 45px chega ao
+      // detector com 25px. Com 3x3 encolhe 0,85x e ele chega com 38px.
+      // Subir a camera sem subir o numero de pedacos nao muda nada.
+      const n = nivel || (v.videoHeight >= 1000 ? 3 : 2)
+
       const qs: QuadroDetectado[] = []
       const alturas: number[] = []
       let soma = 0
@@ -89,7 +99,13 @@ export function MarcarAtleta({
         const ctx = tela.getContext('2d')
         if (!ctx) throw new Error('Canvas 2D indisponível neste navegador.')
         ctx.drawImage(v, 0, 0, w, h)
-        const r = await det.detectar(tela, w, h, { ladrilhos: 2 })
+        const r = await det.detectar(tela, w, h, {
+          ladrilhos: n,
+          // Na busca maxima sao 17 passadas por quadro: sem este contador
+          // a tela fica parada minutos e parece travada.
+          aoProgredir: (f, t) =>
+            setEtapa(`Procurando jogadores… quadro ${i + 1}/${tempos.length} (${f}/${t})`),
+        })
         soma += r.medida.jogadores
         if (r.medida.alturaMedianaPx) alturas.push(r.medida.alturaMedianaPx)
         // JPEG e nao canvas: dez canvas de 1080p sao 80MB de memoria.
@@ -99,6 +115,7 @@ export function MarcarAtleta({
       setMedida({
         media: Math.round(soma / tempos.length),
         px: Math.round(alturas[Math.floor(alturas.length / 2)] ?? 0),
+        ladrilhos: n,
       })
       setQuadros(qs)
       const primeiroSem = tempos.findIndex(t => marcaDe(t) < 0)
@@ -225,6 +242,19 @@ export function MarcarAtleta({
           {etapa ? <Loader2 className="w-4 h-4 animate-spin" /> : <Users className="w-4 h-4" />}
           {etapa ?? (quadros ? 'Detectar de novo' : `Achar os jogadores nos ${tempos.length} quadros`)}
         </button>
+        {!etapa && podeEditar && (
+          <select
+            value={nivel}
+            onChange={e => setNivel(Number(e.target.value))}
+            className="h-9 px-2 rounded-lg text-xs border border-line bg-app text-soft"
+            title="Em quantos pedacos o quadro e' dividido antes de ir pro detector. Mais pedacos = atleta maior na entrada do modelo = mais chance de achar, e mais tempo."
+          >
+            <option value={0}>Busca automática</option>
+            <option value={2}>Rápida — 5 passadas</option>
+            <option value={3}>Fina — 10 passadas</option>
+            <option value={4}>Máxima — 17 passadas</option>
+          </select>
+        )}
         {quadros && !etapa && podeEditar && (
           <button
             type="button"
@@ -238,7 +268,9 @@ export function MarcarAtleta({
         {quadros && !etapa && (
           <span className="text-xs text-faint tabular-nums">
             {feitos}/{tempos.length} marcados
-            {medida && <> · ~{medida.media} jogadores por quadro, {medida.px} px de altura</>}
+            {medida && (
+              <> · ~{medida.media} jogadores por quadro, {medida.px} px de altura, {medida.ladrilhos}×{medida.ladrilhos}</>
+            )}
           </span>
         )}
       </div>
@@ -253,7 +285,8 @@ export function MarcarAtleta({
       {!quadros && !etapa && (
         <p className="text-xs text-faint">
           Roda o detector uma vez nos {tempos.length} quadros e guarda o resultado. Depois você clica no atleta
-          em cada um — sem esperar nada entre um clique e o outro.
+          em cada um — sem esperar nada entre um clique e o outro. Se ele achar pouca gente, suba a busca:
+          mais passadas entregam o atleta maior pro modelo, ao custo de tempo.
         </p>
       )}
 
