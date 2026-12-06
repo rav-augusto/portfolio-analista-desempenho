@@ -859,6 +859,12 @@ export default function EditorAnaliseVideo() {
               {lance && (
                 <div className="mt-3">
                   <TiraDeQuadros
+                    /* A key amarra a tira AO LANCE. Sem ela, trocar de
+                       lance mantinha os quadros, as marcas e as caixas do
+                       lance anterior na tela: ele clicava no lance 1 e
+                       continuava vendo o 10, sem nenhum aviso de que
+                       estava trabalhando no lance errado. */
+                    key={lance.id}
                     videoRef={videoRef}
                     inicio={lance.inicio_s}
                     fim={lance.fim_s}
