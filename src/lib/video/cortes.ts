@@ -448,9 +448,14 @@ export async function extrairQuadroComMarca(
   // altura do quadro, o que num atleta de 30px vira um laco de 80px
   // apoiado na grama embaixo dele, pegando o vizinho junto.
   const cy = ponto.h ? (ponto.y - ponto.h * 0.45) * altura : ponto.y * altura
+  // O 0,026 do caminho de baixo nao e' chute: e' o raio que o calculo
+  // de cima daria pra um atleta de camera de linha lateral (~4,2% da
+  // altura do quadro), que e' a filmagem real deste sistema. Vale pras
+  // marcas antigas, salvas antes de `h` existir. Errar pra MENOS aqui e'
+  // de proposito: circulo pequeno aponta, circulo grande mente.
   const raio = ponto.h
     ? Math.max(10, Math.round(ponto.h * altura * 0.62))
-    : Math.max(14, Math.round(altura * 0.055))
+    : Math.max(10, Math.round(altura * 0.026))
   ctx.beginPath()
   ctx.arc(ponto.x * largura, cy, raio, 0, Math.PI * 2)
   ctx.strokeStyle = '#f59e0b'
