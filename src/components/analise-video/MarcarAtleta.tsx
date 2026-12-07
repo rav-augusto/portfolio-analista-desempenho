@@ -230,6 +230,29 @@ export function MarcarAtleta({
   const atual = quadros?.[idx]
   const marcaAtual = atual ? marcacoes[marcaDe(atual.t)] : undefined
 
+  /**
+   * Palpite de onde ele esta' neste quadro, tirado das marcas DELE nos
+   * quadros vizinhos — nao de adivinhacao sobre quem e' quem.
+   *
+   * O detector perde o atleta em dois ou tres dos dez, e e' nesses que
+   * ele gasta tempo: sem caixa nenhuma, tem que achar o menino no meio
+   * de vinte e dois no olho. Mas se ele ja' marcou antes e depois, a
+   * posicao no meio e' quase certa — jogador nao teleporta em nove
+   * decimos de segundo. O palpite so' aponta; quem grava e' o clique.
+   */
+  const palpite = (() => {
+    if (!atual || marcaAtual) return null
+    let antes: { t: number; x: number; y: number } | null = null
+    let depois: { t: number; x: number; y: number } | null = null
+    for (const m of marcacoes) {
+      if (m.t < atual.t) antes = m
+      else if (m.t > atual.t && !depois) depois = m
+    }
+    if (!antes || !depois) return null
+    const f = (atual.t - antes.t) / (depois.t - antes.t)
+    return { x: antes.x + (depois.x - antes.x) * f, y: antes.y + (depois.y - antes.y) * f }
+  })()
+
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
@@ -313,6 +336,16 @@ export function MarcarAtleta({
                   vectorEffect="non-scaling-stroke" opacity={0.5 + c.conf * 0.5}
                 />
               ))}
+              {palpite && (
+                <>
+                  <circle cx={palpite.x * 100} cy={palpite.y * 100} r={2.4}
+                    fill="none" stroke="#f59e0b" strokeWidth={1.4} strokeDasharray="3 3"
+                    vectorEffect="non-scaling-stroke" opacity={0.75} />
+                  <line x1={palpite.x * 100} y1={palpite.y * 100 - 4.2}
+                    x2={palpite.x * 100} y2={palpite.y * 100 - 1.6}
+                    stroke="#f59e0b" strokeWidth={1.4} vectorEffect="non-scaling-stroke" opacity={0.75} />
+                </>
+              )}
               {marcaAtual && (
                 <>
                   <circle cx={marcaAtual.x * 100} cy={marcaAtual.y * 100} r={1.6}
@@ -325,6 +358,14 @@ export function MarcarAtleta({
           <p className="text-xs text-faint">
             Quadro <strong className="text-soft">{idx + 1} de {tempos.length}</strong> · clique no atleta.
             A marca encaixa nos pés dele e já pula pro próximo quadro sem marca.
+            {palpite && (
+              <> O <strong className="text-soft">círculo tracejado</strong> é só um palpite, tirado das suas
+              marcas nos quadros de antes e de depois — confira e clique, ele não grava sozinho.</>
+            )}
+            {!palpite && !marcaAtual && atual && atual.caixas.length === 0 && (
+              <> O detector não achou ninguém aqui: clique nos <strong className="text-soft">pés</strong> dele,
+              que é onde a marca cai nos outros quadros.</>
+            )}
           </p>
         </>
       )}

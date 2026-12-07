@@ -46,14 +46,34 @@ const LARGURA_AMOSTRA = 192
 const ALTURA_AMOSTRA = 108
 
 /** Espera o seek terminar. O evento 'seeked' e' a unica garantia de que
- *  o quadro em currentTime ja' esta' decodificado e pode ir pro canvas. */
+ *  o quadro em currentTime ja' esta' decodificado e pode ir pro canvas.
+ *
+ *  Tres defesas que nasceram de falha medida, nao de precaucao:
+ *
+ *  1. Teto de tempo. Um seek que nao emite 'seeked' (codec ruim, taxa
+ *     variavel) deixava a promise pendurada pra sempre e o Cancelar nao
+ *     resolvia, porque o abort so' e' lido entre iteracoes.
+ *  2. O teto nao pode ser curto. Num 1080p de 22 Mbps exportado pelo
+ *     Movavi os keyframes sao esparsos: pra mostrar 70,75s o navegador
+ *     decodifica desde o keyframe anterior, e isso passa dos 5s que
+ *     estavam aqui. O erro aparecia no meio do trabalho dele, com os
+ *     dez quadros ja' marcados.
+ *  3. Uma repetida antes de desistir. Quando o seek morre no meio, pedir
+ *     de novo quase sempre resolve: a parte cara ja' foi decodificada.
+ */
 export function irPara(video: HTMLVideoElement, t: number, sinal?: AbortSignal): Promise<void> {
+  const ESPERA = 12000
+  const alvo = Math.min(t, Math.max(0, video.duration - 0.05))
+
+  // Ja' estamos nele: pedir o mesmo currentTime nao gera 'seeked' em
+  // todo navegador, e a espera cairia no teto a' toa.
+  if (!video.seeking && Math.abs(video.currentTime - alvo) < 0.001) return Promise.resolve()
+
   return new Promise((resolve, reject) => {
-    // Sem teto de tempo, um seek que nao emite 'seeked' (codec ruim,
-    // vídeo com taxa variável) deixa a promise pendurada pra sempre: a
-    // varredura trava em "Varrendo o vídeo" e o Cancelar nao resolve,
-    // porque o abort so' e' lido entre iteracoes. Aqui ele mata o await.
     let pronto = false
+    let repetiu = false
+    let timer: ReturnType<typeof setTimeout>
+
     const limpar = () => {
       pronto = true
       clearTimeout(timer)
@@ -66,18 +86,30 @@ export function irPara(video: HTMLVideoElement, t: number, sinal?: AbortSignal):
       if (!pronto) { limpar(); reject(new Error(`Falha ao posicionar o vídeo em ${t.toFixed(2)}s`)) }
     }
     const cancelou = () => { if (!pronto) { limpar(); reject(new DOMException('Cancelado', 'AbortError')) } }
-    const timer = setTimeout(() => {
-      if (!pronto) {
-        limpar()
-        reject(new Error(`O vídeo não respondeu ao buscar ${t.toFixed(2)}s. Tente converter o arquivo para MP4/H.264.`))
+
+    const estourou = () => {
+      if (pronto) return
+      if (!repetiu) {
+        repetiu = true
+        timer = setTimeout(estourou, ESPERA)
+        // Um décimo de quadro de diferenca: o navegador trata como
+        // pedido novo em vez de ignorar por ja' estar no alvo.
+        video.currentTime = Math.max(0, alvo - 0.003)
+        return
       }
-    }, 5000)
+      limpar()
+      reject(new Error(
+        `O vídeo não respondeu ao buscar ${t.toFixed(2)}s. ` +
+        'Pode ser um arquivo com poucos keyframes — converter para MP4/H.264 resolve.',
+      ))
+    }
 
     if (sinal?.aborted) { cancelou(); return }
     sinal?.addEventListener('abort', cancelou, { once: true })
-    video.addEventListener('seeked', ok, { once: true })
+    video.addEventListener('seeked', ok)
     video.addEventListener('error', erro, { once: true })
-    video.currentTime = Math.min(t, Math.max(0, video.duration - 0.05))
+    timer = setTimeout(estourou, ESPERA)
+    video.currentTime = alvo
   })
 }
 
