@@ -5,7 +5,19 @@ import { cn } from '@/lib/utils/cn'
 import { Play, Pause, Rewind, FastForward, Crosshair, X, Eraser } from 'lucide-react'
 import { posicaoEm, type PontoRastro } from '@/lib/video/rastreio'
 
-export type Marcacao = { t: number; x: number; y: number; nota?: string }
+/**
+ * `h` e' a altura do atleta naquele quadro, em fracao da altura do
+ * quadro, quando o clique caiu em cima de uma caixa do detector.
+ *
+ * Sem ela o circulo da devolutiva era um tamanho fixo (5,5% da altura),
+ * desenhado nos PES da marca. Num 1080p de camera de linha lateral o
+ * atleta tem ~30px na imagem enviada e o circulo saia com 80px de
+ * diametro: duas vezes e meia o menino, centrado abaixo dele. A IA leu
+ * exatamente isso de volta — "o circulo esta' na grama vazia ou em
+ * defensores de azul". Nao era leitura ruim, era a imagem que estava
+ * errada.
+ */
+export type Marcacao = { t: number; x: number; y: number; h?: number; nota?: string }
 
 /** Distância em pixels dentro da qual o toque pega uma marca já existente. */
 const RAIO_PEGADA = 26

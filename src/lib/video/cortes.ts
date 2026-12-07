@@ -424,7 +424,7 @@ export async function extrairQuadro(
 export async function extrairQuadroComMarca(
   video: HTMLVideoElement,
   t: number,
-  ponto: { x: number; y: number },
+  ponto: { x: number; y: number; h?: number },
   opts: { larguraMax?: number } = {}
 ): Promise<{ dataUrl: string; largura: number; altura: number }> {
   await irPara(video, t)
@@ -442,11 +442,17 @@ export async function extrairQuadroComMarca(
   ctx.imageSmoothingQuality = 'high'
   ctx.drawImage(video, 0, 0, largura, altura)
 
-  // Raio proporcional a altura do quadro: num video 4K o circulo de 30px
-  // sumiria, e num 480p cobriria meio time.
-  const raio = Math.max(14, Math.round(altura * 0.055))
+  // O circulo tem que caber NO ATLETA, nao no quadro. Quando a marca
+  // sabe a altura dele, o raio sai dela e o centro sobe pro tronco — a
+  // marca e' gravada nos pes. Sem isso o circulo ficava fixo em 5,5% da
+  // altura do quadro, o que num atleta de 30px vira um laco de 80px
+  // apoiado na grama embaixo dele, pegando o vizinho junto.
+  const cy = ponto.h ? (ponto.y - ponto.h * 0.45) * altura : ponto.y * altura
+  const raio = ponto.h
+    ? Math.max(10, Math.round(ponto.h * altura * 0.62))
+    : Math.max(14, Math.round(altura * 0.055))
   ctx.beginPath()
-  ctx.arc(ponto.x * largura, ponto.y * altura, raio, 0, Math.PI * 2)
+  ctx.arc(ponto.x * largura, cy, raio, 0, Math.PI * 2)
   ctx.strokeStyle = '#f59e0b'
   ctx.lineWidth = Math.max(2, Math.round(altura / 240))
   ctx.stroke()
@@ -615,7 +621,7 @@ export async function montarCartaoDaDecisao(
 export async function extrairRecorte(
   video: HTMLVideoElement,
   t: number,
-  ponto: { x: number; y: number },
+  ponto: { x: number; y: number; h?: number },
   opts: { larguraRel?: number; alturaRel?: number; larguraSaida?: number } = {}
 ): Promise<{ dataUrl: string; largura: number; altura: number }> {
   await irPara(video, t)
@@ -628,8 +634,11 @@ export async function extrairRecorte(
   const ch = Math.round(vh * ar)
   // Prende o recorte dentro do quadro: um clique perto da borda geraria
   // origem negativa e o canvas devolveria faixa preta.
+  // Mesma correcao do circulo: a marca esta' nos pes, entao centrar nela
+  // joga o atleta pra metade de cima e enche metade do recorte de grama.
+  const alvoY = ponto.h ? (ponto.y - ponto.h * 0.45) * vh : ponto.y * vh
   const cx = Math.round(Math.min(Math.max(ponto.x * vw - cw / 2, 0), Math.max(0, vw - cw)))
-  const cy = Math.round(Math.min(Math.max(ponto.y * vh - ch / 2, 0), Math.max(0, vh - ch)))
+  const cy = Math.round(Math.min(Math.max(alvoY - ch / 2, 0), Math.max(0, vh - ch)))
 
   const larguraSaida = opts.larguraSaida ?? 900
   const escala = larguraSaida / cw
@@ -666,6 +675,17 @@ export type QuadroAmostrado = {
   conf?: number
   /** O que o analista anotou sobre ESTE instante. */
   nota?: string
+  /**
+   * Este quadro saiu BYTE A BYTE igual ao quadro aberto anterior.
+   *
+   * Existe porque a IA reclamou disso antes de nos: "os quadros abertos
+   * parecem ser a mesma imagem repetida, com os jogadores imoveis do
+   * inicio ao fim". Se o seek nao andar, o canvas copia o mesmo quadro
+   * dez vezes e a leitura vira ficcao — e a gente paga por ela. Dois
+   * JPEGs vindos de buffers identicos dao a MESMA string, entao a
+   * comparacao nao da alarme falso: so' acusa repeticao de verdade.
+   */
+  repetido?: boolean
 }
 
 /**
@@ -685,7 +705,7 @@ export async function amostrarLance(
   video: HTMLVideoElement,
   inicio: number,
   fim: number,
-  marcacoes: { t: number; x: number; y: number; nota?: string }[],
+  marcacoes: { t: number; x: number; y: number; h?: number; nota?: string }[],
   opts: {
     alvo?: number
     intervaloMin?: number
@@ -710,7 +730,7 @@ export async function amostrarLance(
   // TODAS as marcacoes entram, nao so' as quatro primeiras: quando o
   // analista percorre o lance quadro a quadro, sao dez cliques exatos —
   // e posicao exata em todo quadro e' o que o rastreador nunca vai dar.
-  const doAnalista = new Map<number, { x: number; y: number; nota?: string }>()
+  const doAnalista = new Map<number, { x: number; y: number; h?: number; nota?: string }>()
   for (const m of marcacoes) {
     let melhor = -1
     for (let i = 0; i < tempos.length; i++) {
@@ -719,7 +739,7 @@ export async function amostrarLance(
     }
     if (melhor < 0) break
     tempos[melhor] = m.t
-    doAnalista.set(melhor, { x: m.x, y: m.y, nota: m.nota })
+    doAnalista.set(melhor, { x: m.x, y: m.y, h: m.h, nota: m.nota })
   }
 
   // O recorte ampliado custa um quadro a mais cada um, entao nao
@@ -729,12 +749,19 @@ export async function amostrarLance(
   )
 
   const saida: QuadroAmostrado[] = []
+  let anterior: string | null = null
+  const marcarRepetido = (q: QuadroAmostrado) => {
+    if (q.recorte) return q
+    if (anterior !== null && q.dataUrl === anterior) q.repetido = true
+    anterior = q.dataUrl
+    return q
+  }
   for (let i = 0; i < tempos.length; i++) {
     const t = tempos[i]
     const marca = doAnalista.get(i)
     if (marca) {
       const inteiro = await extrairQuadroComMarca(video, t, marca)
-      saida.push({ dataUrl: inteiro.dataUrl, t, marcado: true, recorte: false, nota: marca.nota })
+      saida.push(marcarRepetido({ dataUrl: inteiro.dataUrl, t, marcado: true, recorte: false, nota: marca.nota }))
       if (comRecorte.has(i)) {
         const zoom = await extrairRecorte(video, t, marca)
         saida.push({ dataUrl: zoom.dataUrl, t, marcado: true, recorte: true, nota: marca.nota })
@@ -746,12 +773,12 @@ export async function amostrarLance(
       const seguido = opts.posicaoEm?.(t) ?? null
       if (seguido && seguido.conf >= 0.3) {
         const q = await extrairQuadroComMarca(video, t, seguido)
-        saida.push({ dataUrl: q.dataUrl, t, marcado: true, recorte: false, auto: true, conf: seguido.conf })
+        saida.push(marcarRepetido({ dataUrl: q.dataUrl, t, marcado: true, recorte: false, auto: true, conf: seguido.conf }))
       } else {
         // Qualidade menor que a do quadro marcado: sao dez deles, e o
         // detalhe fino do atleta vem do recorte, nao daqui.
         const q = await extrairQuadro(video, t, { larguraMax: 1280, qualidade: 0.78 })
-        saida.push({ dataUrl: q.dataUrl, t, marcado: false, recorte: false })
+        saida.push(marcarRepetido({ dataUrl: q.dataUrl, t, marcado: false, recorte: false }))
       }
     }
     opts.aoProgredir?.(i + 1, tempos.length)

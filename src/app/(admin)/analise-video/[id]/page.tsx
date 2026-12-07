@@ -633,6 +633,20 @@ export default function EditorAnaliseVideo() {
         posicaoEm: rastro?.length ? t => posicaoEm(rastro, t) : undefined,
         aoProgredir: (feitos, total) => setEtapa(`Montando os quadros… ${feitos}/${total}`),
       })
+      // Trava antes de gastar: se o seek nao andou, o canvas copiou o
+      // mesmo quadro varias vezes e a leitura seria sobre uma jogada
+      // congelada que nunca existiu. Foi a propria IA que percebeu isso
+      // primeiro ("os quadros abertos parecem ser a mesma imagem
+      // repetida") — e a leitura foi cobrada do mesmo jeito.
+      const repetidos = amostra.filter(q => q.repetido).length
+      if (repetidos > 0) {
+        throw new Error(
+          `${repetidos} dos quadros enviados saíram idênticos ao anterior — o vídeo não está ` +
+          'avançando no seek, então a leitura seria sobre uma jogada parada. ' +
+          'Converta o arquivo para MP4/H.264 com keyframe a cada segundo e tente de novo.',
+        )
+      }
+
       setEtapa('Lendo com a IA…')
       const quadros = amostra.map(q => q.dataUrl)
       const quadrosMarcados = amostra.flatMap((q, i) => (q.marcado && !q.recorte ? [i + 1] : []))

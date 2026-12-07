@@ -135,10 +135,14 @@ export function MarcarAtleta({
     // Sem caixa sob o dedo vale o ponto clicado: o detector perde
     // jogador, e encaixar no vizinho marcaria o menino errado.
     const p = c ? pontoDaCaixa(c) : { x, y }
+    // A altura dele vai junto da marca: e' ela que dimensiona o circulo
+    // e o recorte que a IA recebe. Sem caixa, vale a altura tipica
+    // medida na rodada — melhor que o tamanho fixo de antes.
+    const h = c?.h ?? alturaTipica
     const k = marcaDe(t)
     const nova = k >= 0
-      ? marcacoes.map((m, j) => (j === k ? { ...m, x: p.x, y: p.y } : m))
-      : [...marcacoes, { t, x: p.x, y: p.y }].sort((a, b) => a.t - b.t)
+      ? marcacoes.map((m, j) => (j === k ? { ...m, x: p.x, y: p.y, h } : m))
+      : [...marcacoes, { t, x: p.x, y: p.y, h }].sort((a, b) => a.t - b.t)
     onMarcacoes(nova, true)
 
     const prox = tempos.findIndex((tt, i) => i > idx && marcaDe(tt) < 0)
@@ -164,7 +168,7 @@ export function MarcarAtleta({
       if (!elo) return
       const t = tempos[i]
       if (marcaDe(t) >= 0) return // o clique dele manda; o palpite so' preenche vazio
-      nova.push({ t, ...pontoDaCaixa(elo.caixa) })
+      nova.push({ t, ...pontoDaCaixa(elo.caixa), h: elo.caixa.h })
     })
     nova.sort((a, b) => a.t - b.t)
     onMarcacoes(nova, true)
@@ -225,6 +229,13 @@ export function MarcarAtleta({
     void montar()
     return () => { vivo = false }
   }, [quadros, marcacoes, marcaDe])
+
+  // Altura tipica do jogador nesta filmagem, em fracao do quadro. Serve
+  // de tamanho pro clique que cai fora de qualquer caixa.
+  const alturaTipica =
+    medida && videoRef.current?.videoHeight
+      ? medida.px / videoRef.current.videoHeight
+      : undefined
 
   const feitos = tempos.filter(t => marcaDe(t) >= 0).length
   const atual = quadros?.[idx]
