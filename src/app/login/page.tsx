@@ -7,6 +7,39 @@ import { Button, Input } from '@/components/ui'
 import { CircleDot, LogIn, Loader2, ArrowLeft } from 'lucide-react'
 import Link from 'next/link'
 
+/**
+ * Por que o login falhou, em portugues e sem mentir.
+ *
+ * Antes, QUALQUER erro virava "Email ou senha incorretos" — inclusive
+ * email nao confirmado, conta bloqueada, limite de tentativas e ate'
+ * falha de rede. Quem nao conseguia entrar ficava trocando a senha de
+ * uma conta cuja senha estava certa.
+ *
+ * O `code` e' o campo estavel do supabase-js v2; a mensagem so' entra
+ * como rede de seguranca pra instalacao mais antiga.
+ */
+function motivo(e: { code?: string; status?: number; message?: string }): string {
+  const c = e.code ?? ''
+  const m = (e.message ?? '').toLowerCase()
+
+  if (c === 'email_not_confirmed' || m.includes('email not confirmed')) {
+    return 'Esta conta existe, mas o email nunca foi confirmado. Confirme pelo link que o Supabase enviou, ou peça ao master para confirmar.'
+  }
+  if (c === 'user_banned' || m.includes('banned')) {
+    return 'Esta conta está bloqueada no Supabase.'
+  }
+  if (c === 'over_request_rate_limit' || c === 'over_email_send_rate_limit' || e.status === 429) {
+    return 'Muitas tentativas seguidas. Espere alguns minutos antes de tentar de novo — a senha pode até estar certa.'
+  }
+  if (c === 'invalid_credentials' || m.includes('invalid login credentials')) {
+    return 'Email ou senha incorretos. Se tem certeza da senha, confira se o email está escrito exatamente como foi cadastrado.'
+  }
+  if (m.includes('failed to fetch') || m.includes('networkerror') || e.status === 0) {
+    return 'Não deu para falar com o servidor. Verifique a conexão e tente de novo.'
+  }
+  return e.message ? `Não foi possível entrar: ${e.message}` : 'Não foi possível entrar.'
+}
+
 export default function LoginPage() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -20,13 +53,15 @@ export default function LoginPage() {
     setLoading(true)
     setError('')
 
+    // Espaco invisivel colado no fim do email (copiar/colar, teclado do
+    // celular) derrubava o login como se a senha estivesse errada.
     const { error } = await supabase.auth.signInWithPassword({
-      email,
+      email: email.trim().toLowerCase(),
       password,
     })
 
     if (error) {
-      setError('Email ou senha incorretos')
+      setError(motivo(error))
       setLoading(false)
       return
     }
